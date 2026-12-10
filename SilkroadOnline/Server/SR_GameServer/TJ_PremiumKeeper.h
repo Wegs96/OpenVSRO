@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 #include "BSLib/ChunkAllocator.h"
-#include "SR_GameServer/UsedItemLimit.h"
+#include "SR_GameServer/CompositeItemWork.h"
 
 // ---------------------------------------------------------------------------------------------
 // CTJ_PremiumKeeper (vftable 0xB04FBC, 16 slots, 0x24 bytes; ctor 0x650260, dtor sub_6502C0;
@@ -36,7 +36,7 @@ public:
     // parameters removed, 0x3206 and 0 (the job ends); else 1.
     virtual int Update(float fElapsed);                                     // 8
     // CTJ_PremiumKeeper::vf09 (0x653790): the two ticks cleared, then CTimedJob's slot 9.
-    virtual int Slot09();                                                   // 9
+    virtual void Clear();                                                   // 9
     // CTJ_PremiumKeeper::vf10 (0x652470): slot 9, then back to g_TJPremiumKeeperPool.
     virtual void __stdcall ReturnToPool();                                  // 10
     // CTJ_PremiumKeeper::vf12 (0x6524B0): the parameters are set; a new ticket (Data1 0) gets
@@ -44,7 +44,7 @@ public:
     // 0x64); a running one catches up with the time since its start (the days that passed go,
     // log 0x65, the record is saved). An ended ticket (no time left) gets TimeToKeep and Data2
     // 0. Then 0x3206 {category, 1, JobID, the day DWORD, Data2[, Data4]}. Always 1.
-    virtual void Start();                                                   // 12
+    virtual BOOL Start();                                                   // 12
     // CTJ_PremiumKeeper::vf15 (0x6537A0): the byte +0x0D of the owner's +0x30 block; 0
     // (asserted) for an owner that is no player.
     virtual BYTE Slot15();                                                  // 15

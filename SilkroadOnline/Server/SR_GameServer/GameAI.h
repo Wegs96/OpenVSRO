@@ -44,6 +44,9 @@ struct AI_TACTICS_GROUP
 {
     std::vector<RefTacticsRow*>     vecWithFlag;            // +00
     std::vector<RefTacticsRow*>     vecWithoutFlag;         // +10
+    // sub_54C1C0: a random row of one vector of the group
+    // (the only one without rand); NULL when it is empty.
+    RefTacticsRow* Pick(BYTE bWithoutFlag) const;
 };
 
 C_ASSERT(sizeof(AI_TACTICS_GROUP) == 0x20);
@@ -152,7 +155,7 @@ public:
     CMsg* AllocCmdMsg();                                    // 0x54C640
     // sub_54C660 (message in edi, CGameAI in esi): the message is reset and goes back to the pool
     // (a NULL message is reset, then asserted). Returns 0 (the original leaves the free queue's
-    // eax; the callers ignore it).
+    // eax); AI::CTactics::ReleaseCmdMsg (ICmdSrc slot 6) returns it further.
     LONG ReleaseCmdMsg(CMsg* pMsg);                         // 0x54C660
     DWORD GetWorld1Hives(CGameAI::HiveMap::iterator* pIt);  // 0x5640D0
 
@@ -191,26 +194,15 @@ C_ASSERT(sizeof(AI::CRefClassFactory<AI::CAIMsg>) == 0x7C);
 // 0xCE1EC0: the CGameAI object (constructed by sub_54AC20, a static initializer).
 extern CGameAI g_GameAI;
 
-// sub_54C1C0 (group in eax, bWithoutFlag pushed): a random row of one vector of the group
-// (the only one without rand); NULL when it is empty.
-RefTacticsRow* TacticsGroup_Pick(const AI_TACTICS_GROUP* pGroup, BYTE bWithoutFlag);
-
 // sub_54AB10: the 36 obstacle directions g_avAIDirection (5 + 10 * n degrees). Returns the X
 // of the last one (left in eax).
 DWORD AI_InitDirections();
 
 // Vector3::Angle (sub_545450) is shared math: EngineCommon/EngineMath.h.
 
-// sub_53D7A0 (pFrom in eax, pTo in ecx): the distance of two objects across their regions.
-float AI_GetDistance(CGObj* pFrom, CGObj* pTo);
-
 // sub_55E3B0 (vector in eax; AISquad.cpp): the place slot 0 .. 7 of an X / Z offset (see
 // GS-1050: 0, 1 only for the exactly reversed +X).
 int AI_GetDirectionSlot(const Vector3* pvOffset);
-
-// sub_55E090 (slot in eax, tactics in ecx, place in ebx; target pushed; AISquad.cpp): the place
-// of the squad slot around the target (the target's place for a slot below 0); 1.
-char AI_GetSquadPlace(int nSlot, AI::CTactics* pTactics, GOBJ_PLACE* pPlace, CGObjChar* pTarget);
 
 // The 8-byte member pointer of CGameAI makes the entries 24 bytes, as in the original.
 typedef CScheduledCallbacker<CGameAI, float> CGameAIScheduler;

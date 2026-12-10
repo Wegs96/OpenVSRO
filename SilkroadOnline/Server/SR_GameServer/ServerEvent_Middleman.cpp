@@ -15,7 +15,7 @@
 #include "ServerCommon/RefRecords.h"                // RefSkill
 #include "ServerCommon/ReferenceData.h"             // RefServerEvent, RefServerEventReward*
 #include "SR_GameServer/GameTime.h"
-#include "SR_GameServer/GameExtern.h"                  // GameReferenceData_FindObj
+#include "SR_GameServer/GameExtern.h"                  // CReferenceData::FindObj
 #include "SR_GameServer/GameServerExtern.h"            // CGame::FindPCByJID, GetSingleton_*
 #include "SR_GameServer/GameWorld.h"
 #include "SR_GameServer/GameWorldExtern.h"             // GameWorld_FindRegion, g_pRegionManager
@@ -42,7 +42,7 @@ namespace
 // The reference data of the game server is laid out as CReferenceData.
 inline CReferenceData* ServerEvent_GetRefData()
 {
-    return reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData());
+    return GetSingleton_CGameReferenceData();
 }
 
 // The exp / SP bonus of the server events stays within [0, 1].
@@ -185,19 +185,17 @@ BOOL CServerEvent_Middleman::LoadSyncData()
         if (!pRecord)
         {
             BSAssertFail();
-            // BUG(GS-3092): the records of the reference events not found went back to the
-            // table already and are still in the list: they are returned a second time.
             CDBObjectList_DetachAndClear(&listRecord, pTable);
             return FALSE;
         }
-        const RefServerEvent* pRef = reinterpret_cast<CReferenceData*>(
-            GetSingleton_CGameReferenceData())->FindServerEvent((DWORD)pRecord->ID);
+        const RefServerEvent* pRef = GetSingleton_CGameReferenceData()->FindServerEvent((DWORD)pRecord->ID);
         if (!pRef)
         {
             LogPrintf(0x2000001,
                       "Not found RefServerEvent[%d]. Check service and date value. progress "
                       "next data", pRecord->ID);
             pTable->FreeRecord(pRecord);
+            *it = NULL;                         // not returned again by DetachAndClear
             continue;
         }
         TIMESTAMP_STRUCT tsNow;
@@ -214,11 +212,12 @@ BOOL CServerEvent_Middleman::LoadSyncData()
             LogPrintf(0x2000001, "LoadSyncData()!! Failed to UpdateServerEvent[%d]",
                       pRecord->ID);
             BSAssertFail();
-            CDBObjectList_DetachAndClear(&listRecord, pTable);   // BUG(GS-3092)
+            CDBObjectList_DetachAndClear(&listRecord, pTable);
             return FALSE;
         }
     }
-    // BUG(GS-3093): the records used are never returned to the table.
+    // The values are copied: the records go back to the table.
+    CDBObjectList_DetachAndClear(&listRecord, pTable);
     return TRUE;
 }
 
@@ -243,13 +242,14 @@ BOOL CServerEvent_Middleman::LoadRemainRewardTimes()
         CInstanceServerEventReward* pRecord = static_cast<CInstanceServerEventReward*>(*it);
         if (pRecord)
         {
-            if (!reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData())
+            if (!GetSingleton_CGameReferenceData()
                      ->FindServerEventReward((DWORD)pRecord->RewardID))
             {
                 LogPrintf(0x2000001,
                           "Not found RefServerEvent[%d]. Check service and date value. "
                           "progress next data", pRecord->RewardID);
                 pTable->FreeRecord(pRecord);
+                *it = NULL;                     // not returned again by DetachAndClear
                 continue;
             }
             if (SetRemainRewardTime(pRecord))
@@ -258,10 +258,11 @@ BOOL CServerEvent_Middleman::LoadRemainRewardTimes()
                       pRecord->RewardID);
         }
         BSAssertFail();
-        CDBObjectList_DetachAndClear(&listRecord, pTable);       // BUG(GS-3092)
+        CDBObjectList_DetachAndClear(&listRecord, pTable);
         return FALSE;
     }
-    return TRUE;                                                // BUG(GS-3093)
+    CDBObjectList_DetachAndClear(&listRecord, pTable);          // the values are copied
+    return TRUE;
 }
 
 // sub_671500
@@ -750,11 +751,11 @@ int CServerEvent_Middleman::OnCompletionAndReward(CMsg* pMsg, BYTE byType)
             break;
         }
         default:
-            // BUG(GS-3051): the answer is not released on this path.
             LogPrintf(0x2000001, "ProcessingNotifyMsg_CompletionAndReward()!! Not support "
                       "RewardClass[%d] ServerEventID[%d] RewardID[%d]", pReward->Type,
                       dwServerEventID, dwRewardID);
             BSAssertFail();
+            g_pBSNet->ReleaseMsg(pOut);
             return 0;
         }
         if (strLog.size())
@@ -804,9 +805,10 @@ int CServerEvent_Middleman::OnSyncData(CMsg* pMsg, BYTE byType)
             BSAssertFail();
         }
     }
-    // BUG(GS-3052): without broadcast 1 the answer is never released.
     if (byBroadcast == 1)
         ServerEvent_Broadcast(pOut);
+    else
+        g_pBSNet->ReleaseMsg(pOut);             // the answer that is not broadcast
     return 1;
 }
 
@@ -1070,7 +1072,7 @@ int CServerEvent_Middleman::EngageBuffForPlayer(BYTE byTarget, DWORD dwServerEve
             return 0;
         }
         if (pBlock->FindBuff(pSkill->ID, 0)
-            || pBlock->UseSkill((const CSkillData*)pSkill, 0, 0))
+            || pBlock->UseSkill((const RefSkill*)pSkill, 0, 0))
         {
             return 1;
         }
@@ -1129,7 +1131,7 @@ int CServerEvent_Middleman::SpawnMonsters(DWORD dwServerEventID,
             BSAssertFail();
             return 0;
         }
-        const BYTE* pRefObj = (const BYTE*)((CReferenceData*)((GetSingleton_CGameReferenceData())))->FindRefObj(pReward->dw10);
+        const BYTE* pRefObj = (const BYTE*)GetSingleton_CGameReferenceData()->FindRefObj(pReward->dw10);
         if (!pRefObj)
         {
             LogPrintf(0x2000001, "Not found Monster[%d]. ServerEventID[%d]", pReward->dw10,

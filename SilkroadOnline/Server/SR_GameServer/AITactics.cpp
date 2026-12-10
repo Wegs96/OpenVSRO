@@ -1,4 +1,5 @@
 #include "SR_GameServer/AITactics.h"
+#include "SR_GameServer/skill/SkillGlobal.h"     // SKILLPTR_*
 
 #include <stdlib.h>
 #include <string.h>
@@ -36,7 +37,7 @@
 #include <strsafe.h>
 #include "SR_GameServer/AINavDataManager.h"
 #include "SR_GameServer/GObjMoverByDest.h"
-#include "SR_GameServer/GObjMoverByCmd.h"              // MoveInfo_Write
+#include "SR_GameServer/GObjMoverByCmd.h"              // GOBJ_MOVE_INFO::Write
 #include "SR_GameServer/RefBlock.h"
 #include "SR_GameServer/GObjCOS_Pet.h"
 #include "SR_GameServer/Region.h"
@@ -46,7 +47,7 @@
 #include "SR_GameServer/AISquad.h"
 
 // ---------------------------------------------------------------------------------------------
-// Provided by the skill part (CSkillData) and GS104 (the reference tactics).
+// Provided by the skill part (RefSkill) and GS104 (the reference tactics).
 
 // AITacticsTarget.cpp: the targets of AI::CTactics, its squad, the scans of the cells around
 // the owner and the AI messages between the monsters.
@@ -65,38 +66,12 @@
 namespace
 {
 
-inline DWORD SkillData_GetID(const CSkillData* pSkill)
-{
-    return *(const DWORD*)((const BYTE*)pSkill + 0x04);
-}
-
-inline WORD SkillData_GetRange(const CSkillData* pSkill)
-{
-    return *(const WORD*)((const BYTE*)pSkill + 0x92);
-}
-
-// The masks of the monster types (+4BC) and classes (+4C0) that may use the skill, NULL for
-// every one.
-inline const DWORD* SkillData_GetTypeMask(const CSkillData* pSkill)
-{
-    return *(const DWORD* const*)((const BYTE*)pSkill + 0x4BC);
-}
-
-inline const DWORD* SkillData_GetClassMask(const CSkillData* pSkill)
-{
-    return *(const DWORD* const*)((const BYTE*)pSkill + 0x4C0);
-}
-
-// The extra skills of the reference objects (CGameReferenceData +AB0, by RefObjID; the key is
+// The extra skills of the reference objects (CReferenceData +AB0, by RefObjID; the key is
 // compared unsigned).
 typedef std::map<DWORD, RefObjCharExtraSkill*> GameRefExtraSkillMap;
 
-inline GameRefExtraSkillMap& GameReferenceData_GetExtraSkillMap(CGameReferenceData* pRef)
-{
-    return *(GameRefExtraSkillMap*)((BYTE*)pRef + 0xAB0);
-}
-
 }  // namespace
+
 
 // The bits of the monster types (0xC64060, index GetMonsterType) and of the monster classes
 // (0xC64068, index GetMonsterClass) a skill's masks are tested with. They are one table in the
@@ -322,20 +297,20 @@ int CGameAI::GetDirectionIndex(const Vector3* pvDir)
 
 // ---------------------------------------------------------------------------------------------
 
-float AI_GetDistance(CGObj* pFrom, CGObj* pTo)
+float CGObj::GetPlaceDistance(CGObj* pTo)
 {
     Vector3 vTo;
     vTo.x = pTo->GetPlace().x;
     vTo.y = pTo->GetPlace().y;
     vTo.z = pTo->GetPlace().z;
     Vector3 vFrom;
-    vFrom.x = pFrom->GetPlace().x;
-    vFrom.y = pFrom->GetPlace().y;
-    vFrom.z = pFrom->GetPlace().z;
+    vFrom.x = GetPlace().x;
+    vFrom.y = GetPlace().y;
+    vFrom.z = GetPlace().z;
     WORD wToRegion;
     WORD wFromRegion;
     const WORD* pToRegion = pTo->GetRegionID(&wToRegion);
-    const WORD* pFromRegion = pFrom->GetRegionID(&wFromRegion);
+    const WORD* pFromRegion = GetRegionID(&wFromRegion);
     Vector3 vOffset;
     RegionID::GetOffset(&vOffset, &vTo, &vFrom, pFromRegion, pToRegion);
     float fSquare = vOffset.y * vOffset.y + vOffset.x * vOffset.x
@@ -376,7 +351,7 @@ CAIState_WATCHOUT::CAIState_WATCHOUT(AI::CTactics* pTactics)
     : CAIState(pTactics)
 {
     m_wStateID = AI_STATE_WATCHOUT;
-    AIPlace_Clear(&m_Place);
+    m_Place.Clear();
 }
 
 // CAIState_PATROL::ctor (0x53E5E0)
@@ -384,8 +359,8 @@ CAIState_PATROL::CAIState_PATROL(AI::CTactics* pTactics)
     : CAIState(pTactics)
 {
     m_wStateID = AI_STATE_PATROL;
-    AIPlace_Clear(&m_aPlace[0]);
-    AIPlace_Clear(&m_aPlace[1]);
+    m_aPlace[0].Clear();
+    m_aPlace[1].Clear();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -400,10 +375,10 @@ AI::CTactics::CTactics()
     m_dwB8 = 0;
     for (int i = 0; i < 10; ++i)
         m_adwSquadData[i] = 0;
-    AIPlace_Clear(&m_Place16C);
-    AIPlace_Clear(&m_SpawnPlace);
-    AIPlace_Clear(&m_Place19C);
-    AIPlace_Clear(&m_HomePlace);
+    m_Place16C.Clear();
+    m_SpawnPlace.Clear();
+    m_Place19C.Clear();
+    m_HomePlace.Clear();
     m_dwID = 0;
     m_pRef = NULL;
     m_pNest = NULL;
@@ -504,11 +479,10 @@ int AI::CTactics::OnEvent(int nEvent, DWORD dwParam1, DWORD dwParam2)
     return m_pCurState->OnEvent(nEvent, dwParam1, dwParam2);
 }
 
-DWORD_PTR AI::CTactics::Destroy()
+void AI::CTactics::Destroy()
 {
-    // The upper bytes of the original's eax are left over from the reservation.
     Reset();
-    return GetSingleton_CGameAI()->ReserveDeleteTactics(m_dwID);
+    GetSingleton_CGameAI()->ReserveDeleteTactics(m_dwID);
 }
 
 DWORD AI::CTactics::Slot09()
@@ -589,8 +563,8 @@ BYTE AI::CTactics::Update()
 {
     if (!m_pOwner)
     {
-        // BUG(GS-951): the log reads the reference tactics, which is NULL whenever the owner is.
-        LogPrintf(0x2000001, "Tactics[ %d ] Char null pointer ", m_pRef->TacticsID);
+        // The tactics ID (+28): the reference tactics is NULL whenever the owner is.
+        LogPrintf(0x2000001, "Tactics[ %d ] Char null pointer ", m_dwID);
         return 1;
     }
     if (m_pOwner->IsNPCNPC() != 1 && m_bStarted)
@@ -786,14 +760,14 @@ RefTacticsRow* AI::CTactics::SetupSkills()
         *(const RefObjChar* const*)((const BYTE*)pOwner->m_pRecord + 0x18);
     for (int i = 0; i < 10; ++i)
     {
-        const CSkillData* pSkill =
+        const RefSkill* pSkill =
             pSkillBlock->FindUsableSkill((DWORD)pRefObj->DefaultSkill[i]);
         if (pSkill)
             AddSkill(pSkill);
     }
 
-    GameRefExtraSkillMap& mapExtra =
-        GameReferenceData_GetExtraSkillMap(GetSingleton_CGameReferenceData());
+    GameRefExtraSkillMap& mapExtra = reinterpret_cast<GameRefExtraSkillMap&>(
+        GetSingleton_CGameReferenceData()->m_mapObjCharExtraSkill);
     GameRefExtraSkillMap::iterator it = mapExtra.find((DWORD)pRefObj->ID);
     if (it != mapExtra.end())
     {
@@ -802,7 +776,7 @@ RefTacticsRow* AI::CTactics::SetupSkills()
         {
             for (int i = 0; i < 20; ++i)
             {
-                const CSkillData* pSkill =
+                const RefSkill* pSkill =
                     pSkillBlock->FindUsableSkill((DWORD)pExtra->aSkillID[i]);
                 if (pSkill)
                     AddSkill(pSkill);
@@ -815,26 +789,26 @@ RefTacticsRow* AI::CTactics::SetupSkills()
     return m_pRef;
 }
 
-void AI::CTactics::AddSkill(const CSkillData* pSkill)
+void AI::CTactics::AddSkill(const RefSkill* pSkill)
 {
-    if (SkillData_GetTypeMask(pSkill))
+    if (pSkill->ParamValueAt(0x4BC))
     {
         BYTE byType = m_pOwner->GetMonsterType();
-        if (!(g_adwAISkillUserBit[byType] & *SkillData_GetTypeMask(pSkill)))
+        if (!(g_adwAISkillUserBit[byType] & *pSkill->ParamValueAt(0x4BC)))
             return;
     }
-    if (SkillData_GetClassMask(pSkill))
+    if (pSkill->ParamValueAt(SKILLPTR_mscc))
     {
         BYTE byClass = m_pOwner->GetMonsterClass();
-        if (!(g_adwAISkillUserBit[2 + byClass] & *SkillData_GetClassMask(pSkill)))
+        if (!(g_adwAISkillUserBit[2 + byClass] & *pSkill->ParamValueAt(SKILLPTR_mscc)))
             return;
     }
-    WORD wRange = SkillData_GetRange(pSkill);
+    WORD wRange = (WORD)pSkill->Action_Range;
     if (m_wMaxSkillRange < wRange)
         m_wMaxSkillRange = wRange;
     if (m_pRef->dw14 && (float)(int)wRange > m_fBattleRange)
         m_fBattleRange = (float)(int)wRange;
-    m_pSkill->AddSkill(pSkill, m_pRef->FindAISkill(SkillData_GetID(pSkill)));
+    m_pSkill->AddSkill(pSkill, m_pRef->FindAISkill(pSkill->GetID()));
 }
 
 int AI::CTactics::ResetSquad()
@@ -936,20 +910,20 @@ std::vector<void*> g_vecAICells;
 
 // sub_540B90 (object in esi, mask pushed): TRUE when the object is of a kind of the mask (1 a
 // player, 2 a monster, 4 a COS, 8 an item, 0x10 a siege object of type 1, 4 or 3).
-bool AI_IsObjKind(CGObj* pObj, BYTE byMask)
+bool CGObj::IsObjKind(BYTE byMask)
 {
     bool bResult = false;
     if (byMask & 1)
-        bResult = pObj->IsPC() == 1;
-    if ((byMask & 2) && pObj->IsMonster() == 1)
+        bResult = IsPC() == 1;
+    if ((byMask & 2) && IsMonster() == 1)
         bResult = true;
-    if ((byMask & 4) && pObj->IsCOS() == 1)
+    if ((byMask & 4) && IsCOS() == 1)
         bResult = true;
-    if ((byMask & 8) && pObj->IsItem() == 1)
+    if ((byMask & 8) && IsItem() == 1)
         bResult = true;
     if ((byMask & 0x10)
-        && (pObj->IsSiegeObjectType1() == 1 || pObj->IsSiegeObjectType4() == 1
-            || pObj->IsSiegeObjectType3() == 1))
+        && (IsSiegeObjectType1() == 1 || IsSiegeObjectType4() == 1
+            || IsSiegeObjectType3() == 1))
     {
         return true;
     }
@@ -1093,7 +1067,7 @@ BOOL AI::CTactics::SendMoveCmd(const Vector3* pvDir, float fDist)
         move.z = (int)vPos.z;
     }
     CMsg* pMsg = AllocCmdMsg(0x7021);
-    MoveInfo_Write(&move, pMsg, FALSE);
+    move.Write(pMsg, FALSE);
     return PushCmd(pMsg);
 }
 
@@ -1157,7 +1131,7 @@ int AI::CTactics::FindFreeStep(Vector3* pvDir, const GOBJ_PLACE* pPlace, const B
     vDir.z = pvDir->z;
     float fAngle = (float)atan2((double)pvDir->z, (double)pvDir->x);
     GOBJ_PLACE dest;
-    AIPlace_Clear(&dest);
+    dest.Clear();
     DWORD dwTries = 0;
     BOOL bTurned = FALSE;
     float fLength = fStep;
@@ -1347,7 +1321,7 @@ bool AI::CTactics::CollectNearestMonsters(const DWORD* pdwRange, std::vector<DWO
                 for (DWORD n = 0; n < dwCount; ++n, ++it)
                 {
                     CGObj* pObj = it->second;
-                    if (pObj == (CGObj*)m_pOwner || !AI_IsObjKind(pObj, 2))
+                    if (pObj == (CGObj*)m_pOwner || !pObj->IsObjKind(2))
                         continue;
                     const char* pszName = pObj->GetCodeName();
                     int nAutoLen = lstrlenA("MOB_AUTOMOB");
@@ -1357,7 +1331,7 @@ bool AI::CTactics::CollectNearestMonsters(const DWORD* pdwRange, std::vector<DWO
                     {
                         continue;
                     }
-                    float fDist = AI_GetDistance(m_pOwner, pObj);
+                    float fDist = m_pOwner->GetPlaceDistance(pObj);
                     if (fRange >= fDist)
                     {
                         lineUp.Push(pObj->m_dwGameID, fDist);
@@ -1571,7 +1545,7 @@ int AI::CTactics::OnMsg1(CAIMsg* pMsg)
     float fHPPercent = (float)(dHP / (double)m_pOwner->GetMaxHP());
     if (fHPPercent < 80.0f)
         return 0;
-    if (IsInPursuitRange(AI_GetDistance(m_pOwner, pTarget)) != true)
+    if (IsInPursuitRange(m_pOwner->GetPlaceDistance(pTarget)) != true)
         return 0;
     if (!(m_pOwner->GetPlace().wRegionID & 0x8000))
     {
@@ -1804,9 +1778,11 @@ int AI::CTactics::MoveInDungeon(GOBJ_PLACE* pDest, GOBJ_PLACE* pPlace)
             // In the portal cell: straight to the portal point.
             const Vector3* pPoint = (const Vector3*)((CRegion*)pRegion)->GetCellData(
                 pPortal->wBlockID, pPortal->wPointID);
-            // BUG(GS-970): a missing portal point is asserted, then read through NULL.
             if (!pPoint)
+            {
                 BSAssertFail();
+                return 1;
+            }
             pDest->x = pPoint->x;
             pDest->y = pPoint->y;
             pDest->z = pPoint->z;
@@ -1916,10 +1892,10 @@ bool AI::CTactics::CheckPosition()
     CGObjChar* pOwner = m_pOwner;
     if (!pOwner->m_pRegion)
         return true;
-    return ((CRegion*)pOwner->m_pRegion)->GetObjLayerPCCountAt(pOwner, pOwner->GetPlace()) != 0;
+    return pOwner->m_pRegion->GetObjLayerPCCountAt(pOwner, pOwner->GetPlace()) != 0;
 }
 
-BYTE AI::CTactics::SetSkillBattleRange(CGObjChar* pTarget, const CSkillData* pSkill)
+BYTE AI::CTactics::SetSkillBattleRange(CGObjChar* pTarget, const RefSkill* pSkill)
 {
     if (!pSkill || !pTarget)
         return 0;

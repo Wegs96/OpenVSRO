@@ -26,6 +26,7 @@
 
 // The parsed _RefObjCommon row of the reference data (RefDataObj.h). The instance records keep a
 // pointer to it and read a few of its members (InstanceRecords.cpp).
+class CMsg;
 struct RefObjCommon;
 struct RefRentItem;
 struct Vector3;
@@ -1005,18 +1006,16 @@ public:
     // caller CInstanceItem::CreateRentInfo): nRentType the row's flags (+8), nCanDelete its
     // byte +4; flag 1: the period begin / end from the row's two times; flag 2: MeterRateTime
     // now plus the row's PickValue in minutes (stored without a setter, no dirty bit) and
-    // nCanRecharge the row's byte +5. The setters are the usual ones (dirty group 2). eax: a
-    // leftover (the caller ignores it).
+    // nCanRecharge the row's byte +5. The setters are the usual ones (dirty group 2).
     void SetFromRentItem(const RefRentItem* pRent);
     // sub_85FCA0 (rent row in edi, record in esi; SR_GameServer, ServerCommon\ShardDB.cpp; the
     // caller CInstanceItem::CreatePackedRentInfo): like SetFromRentItem, but flag 1 sets the
     // period through the setters and flag 2 sets nCanRecharge, nPackingState 1 and nPackingTime
-    // the row's PickValue (no MeterRateTime). All setters dirty group 2. eax: a leftover.
+    // the row's PickValue (no MeterRateTime). All setters dirty group 2.
     void SetFromPackedRentItem(const RefRentItem* pRent);
     // sub_85FDD0 (record in edi; SR_GameServer, ServerCommon\ShardDB.cpp; the caller
     // CInstanceItem::StartPackedRentMeter): nPackingState 0 (setter, dirty group 2), then
-    // MeterRateTime now plus nPackingTime minutes (stored without a setter, fraction 0). eax: a
-    // leftover (the caller ignores it).
+    // MeterRateTime now plus nPackingTime minutes (stored without a setter, fraction 0).
     void StartMeterFromPacking();
 };
 
@@ -1160,8 +1159,7 @@ public:
     // (asserted) without the table or the row.
     BYTE CreatePackedRentInfo(CDBTable* pTable, const RefRentItem* pRent); // 0x845D80
     // sub_845E30 (record in eax; CGObjNPC::vf398, a dropped item): a packed rent info
-    // (nPackingState 1) starts its meter (CInstanceRentItemInfo::StartMeterFromPacking). eax: a
-    // leftover (the caller ignores it).
+    // (nPackingState 1) starts its meter (CInstanceRentItemInfo::StartMeterFromPacking).
     void StartPackedRentMeter();                            // 0x845E30
     // sub_8459B0 (record in esi; CGItem::vf214, chunk 97): the rent info back to its table and
     // NULL; nothing without rent info or its table.
@@ -1172,7 +1170,7 @@ public:
     BYTE AttachRentInfo(CInstanceRentItemInfo* pRentInfo);  // 0x8459E0
     // sub_845E50 (record in eax; CGItem::vf214, chunk 97): with binding options, every option of
     // every list back to its table (NULL in the list; an option without its table asserts and
-    // stays), each list emptied, then the map. eax: a leftover (void here).
+    // stays), each list emptied, then the map.
     void ReleaseBindingOptions();                           // 0x845E50
     // sub_6BEA80 (__thiscall, chunk 97; CGObjPC::vf139, sub_60F8A0; game server only, defined in
     // ServerCommon\RefInstanceGenerator.cpp): ItemVariance_Init without an option block for the
@@ -1389,6 +1387,17 @@ public:
 
 public:
     virtual void InitData();                                                // 5
+
+    // GuildRecord_Serialize (0x445ca0) / GuildRecord_WriteToMsg (0x445db0) (GuildCommon.cpp):
+    // the fields selected by byMask: 1 ID, 2 name, 4 level, 8 gathered SP, 0x10 notice title
+    // and text, 0x20 current crest revision, 0x40 mercenary abilities.
+    void Serialize(CByteStream* pStream, BYTE byMask) const;
+    void WriteToMsg(CMsg* pMsg, BYTE byMask) const;
+#ifdef SR_GAMESERVER
+    // sub_5CFC20 (mask in bl, record in edi, packet in esi; CGuild::OnInfoChanged; Guild.cpp):
+    // the fields of byMask, the same order (stored without the column setters).
+    void ReadFromMsg(BYTE byMask, CMsg* pMsg);
+#endif
 };
 
 // The column struct of the earlier rewrite is the record itself.
@@ -1433,6 +1442,17 @@ public:
 
 public:
     virtual void InitData();                                                // 5
+
+    // GuildMemberRecord_WriteToMsg (0x43f610) / GuildMemberRecord_Serialize (0x445b90)
+    // (GuildCommon.cpp): CharID, name, class, level, donation, permission, contribution, war
+    // kills / deaths, nickname, RefObjID, siege authority.
+    void WriteToMsg(CMsg* pMsg) const;
+    void Serialize(CByteStream* pStream) const;
+#ifdef SR_GAMESERVER
+    // sub_5CF940 (packet in eax, record in edi; CGuildManager::OnMemberJoined; Guild.cpp): the
+    // same fields back.
+    void ReadFromMsg(CMsg* pMsg);
+#endif
 };
 
 // The column struct of the earlier rewrite is the record itself.
@@ -1503,6 +1523,27 @@ public:
 
 public:
     virtual void InitData();                                                // 5
+
+    // GuildWarRecord::SetSlotValue (game server 0x5CF790, SR_ShardManager 0x4359D0;
+    // GuildCommon.cpp): PointGain[nIndex] (asserts for an index above 1).
+    void SetPointGain(DWORD nIndex, int nValue);
+#ifdef SR_GAMESERVER
+    // sub_5CF7D0 (record in edi, packet in esi; CGuildManager::OnGuildWarBegun; Guild.cpp): ID,
+    // the packed end time (0: the six fields 0, the fraction kept), victory point index, lodged
+    // gold, the guilds and their points.
+    void ReadFromMsg(CMsg* pMsg);
+    // sub_5CFD30 (war in eax, packet in esi, value pushed; CGuild::vf08, sub_5CADE0; Guild.cpp):
+    // ID, dwSecondsLeft, victory point index, lodged gold, the two guilds and their points.
+    void WriteToMsg(CMsg* pMsg, DWORD dwSecondsLeft) const;
+#endif
+#ifdef SR_SHARDMANAGER
+    // GuildWarRecord::Update (SR_ShardManager 0x435a10; Guild.cpp): a new war of dwGuild1
+    // against dwGuild2.
+    void Update(DWORD dwGuild1, const struct GUILD_WAR_REQUEST& request, DWORD dwGuild2);
+    // GuildMember_WriteInfo (SR_ShardManager 0x435c10, misnamed; Guild.cpp): ID, packed end time
+    // (0 when unset), victory point index, lodged gold, the two guilds and their points.
+    void WriteToMsg(CMsg* pMsg) const;
+#endif
 };
 
 C_ASSERT(FIELD_OFFSET(CInstanceGuildWar, ID) == 0x18);
@@ -1533,6 +1574,18 @@ public:
 
 public:
     virtual void InitData();                                                // 5
+
+    // GuildGPHistory_WriteToMsg (0x43fa00; GuildCommon.cpp): ID, guild ID, time (time_t),
+    // name, GP, reason.
+    void WriteToMsg(CMsg* pMsg) const;
+#ifdef SR_GAMESERVER
+    // sub_5CF600 (packet in eax, record in edi; CGuildManager::OnGPHistoryAdded; Guild.cpp):
+    // ID, guild ID, time (time_t, as local time into UsedTime, fraction 0), name, GP, reason.
+    void ReadFromMsg(CMsg* pMsg);
+    // sub_5D6090 (record in eax, packet pushed; sub_5D1560; GuildMgrCommon.cpp): time (time_t),
+    // name, GP, reason; WriteToMsg without the ID and the guild ID.
+    void WriteToMsgShort(CMsg* pMsg) const;
+#endif
 };
 
 C_ASSERT(FIELD_OFFSET(CInstanceGPHistory, ID) == 0x18);
@@ -1901,7 +1954,7 @@ public:
     // structure code, between CGObjSiegeStruct's CBase slot 1 and CGObjCOS.
     void SetStateColumn(short nState);                      // 0x4D17F0
     // Column setters of SR_GameServer (sub_6232C0; defined in
-    // SR_GameServer/SiegeFortressCommon.cpp). eax: the record / value or the assert's leftover.
+    // SR_GameServer/SiegeFortressCommon.cpp).
     // sub_6277E0 (record in eax, the timestamp by value): MakeDate (group 3).
     void SetMakeDateColumn(TIMESTAMP_STRUCT tsMakeDate);    // 0x6277E0
     // sub_627890 (value in eax, record in ecx): RefObjID (group 0, no dirty bit).

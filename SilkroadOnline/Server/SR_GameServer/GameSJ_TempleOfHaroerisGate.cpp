@@ -1,4 +1,5 @@
 #include "SR_GameServer/GameSJ_TempleOfSelkisAndNeithGate.h"
+#include "ServerCommon/ReferenceData.h"
 #include "ServerCommon/RefRecords.h"               // RefGameWorld
 
 #include <string>
@@ -11,11 +12,10 @@
 #include "SR_GameServer/GameServerExtern.h"    // GetSingleton_CGameWorldMgr
 #include "SR_GameServer/GameWorld.h"           // CGameWorld::SendToInstance
 #include "SR_GameServer/GameWorldExtern.h"     // GetSingleton_CPublicInstanceWorldMgr
-#include "SR_GameServer/GObj.h"                // GameReferenceData_FindWorldRef
+#include "SR_GameServer/GObj.h"                // CReferenceData::FindWorldRef
 #include "SR_GameServer/PublicInstance.h"      // CPublicInstanceWorldMgr::UnbindWorldLayer
 #include "BSLib/BSDebug.h"
 #include "NavMesh_new/RegionManagerBody.h"     // IRegionManager::ResolveCell
-#include "SR_GameServer/BoxOffice.h"           // Wicket_IsOnThisServer
 #include "SR_GameServer/DataDrivenGameWorld.h" // CDataDrivenGameWorld::AddLayerObject
 #include "SR_GameServer/Game.h"                // GAME_GATE
 #include "SR_GameServer/GObjChar.h"            // CGObjChar (AddLayerObject takes a CGObj)
@@ -98,7 +98,7 @@ int CGameSJ_TempleOfHaroerisGate::CloseGates()
     pMsg->SetOpcode(MSG_TEMPLE_WORLD_NOTIFY);
     WORD wWorld = m_wWorld;
     WORD wLayer = m_wLayer;
-    GameReferenceData_FindWorldRef(GetSingleton_CGameReferenceData(), wWorld);
+    GetSingleton_CGameReferenceData()->FindWorldRef(wWorld);
     GetSingleton_CPublicInstanceWorldMgr()->UnbindWorldLayer(wWorld, wLayer);
     std::string strName("Haroeris", 8);
     BYTE by71 = m_by71;
@@ -152,19 +152,22 @@ void CGameSJ_TempleOfHaroerisGate::OpenGates()
     pMsg->SetOpcode(MSG_TEMPLE_WORLD_NOTIFY);
     WORD wKind = 0x0C18;
     pMsg->WriteBytes(&wKind, 2);
-    // BUG(GS-3411): on every early return below the notice is not released.
+    // Every early return below releases the notice (the binary leaks it).
     CGameWorld* pTemplate =
         GetSingleton_CGameWorldMgr()->FindByCodeName(std::string("INS_TEMPLE_DEFAULT", 18));
     if (!pTemplate || !pTemplate->GetRefRow())
+    {
+        g_pBSNet->ReleaseMsg(pMsg);
         return;
+    }
     WORD wTemplateWorld = pTemplate->GetID();
     GAME_GATE aGate[4];
     GAME_POINT aTarget[4];
     for (int i = 0; i < 4; ++i)
-        GamePoint_InitTarget(&aTarget[i]);
+        aTarget[i].InitTarget();
     DWORD dwWorld = m_dwGateWorld;
     WORD wLayer = m_wGateLayer;
-    const BYTE* pRef = GameReferenceData_FindWorldRef(GetSingleton_CGameReferenceData(), dwWorld);
+    const BYTE* pRef = GetSingleton_CGameReferenceData()->FindWorldRef(dwWorld);
     BYTE byGateKind = m_by73;
     int nKind = -1;
     switch (byGateKind)
@@ -179,6 +182,7 @@ void CGameSJ_TempleOfHaroerisGate::OpenGates()
         if (GetSingleton_CMainProcess()->m_ShardInfo.bTeenage != 1)
         {
             BSAssertFail();
+            g_pBSNet->ReleaseMsg(pMsg);
             return;
         }
         nKind = GOBJ_SPAWN_NOT_IN_SET;
@@ -192,9 +196,10 @@ void CGameSJ_TempleOfHaroerisGate::OpenGates()
     if (byGateKind)
     {
         GetSingleton_CGame();
-        if (!GameGate_ReadEnterGate(&aTarget[0], pRef, &aGate[0].point))
+        if (!aGate[0].point.ReadEnterGate(&aTarget[0], pRef))
         {
             BSAssertFail();
+            g_pBSNet->ReleaseMsg(pMsg);
             return;
         }
         aGate[0].point.dw00 = GameWorld_MakeKey(wTemplateWorld, 1);
@@ -202,9 +207,10 @@ void CGameSJ_TempleOfHaroerisGate::OpenGates()
         aTarget[0].dw08 = GameWorld_MakeKey((WORD)dwWorld, wLayer);
         aGate[0].info.vecPoint.push_back(aTarget[0]);
         GetSingleton_CGame();
-        if (!GameGate_ReadLeaveGate(&aTarget[1], pRef, &aGate[1].point))
+        if (!aGate[1].point.ReadLeaveGate(&aTarget[1], pRef))
         {
             BSAssertFail();
+            g_pBSNet->ReleaseMsg(pMsg);
             return;
         }
         aGate[1].point.dw00 = GameWorld_MakeKey((WORD)dwWorld, wLayer);
@@ -221,6 +227,7 @@ void CGameSJ_TempleOfHaroerisGate::OpenGates()
     if (!pInstance)
     {
         BSAssertFail();
+        g_pBSNet->ReleaseMsg(pMsg);
         return;
     }
     if (pInstance != GetSingleton_CPublicInstanceWorldMgr()->BindWorldLayer(LOWORD(dwKey),
@@ -242,11 +249,12 @@ void CGameSJ_TempleOfHaroerisGate::OpenGates()
                     pWorld->AddLayerObject(HIWORD(dwKey), pTeleport);
             }
         }
-        if (Wicket_IsOnThisServer(pWorld) == 1)
+        if (pWorld->IsOnThisServer() == 1)
             pWorld->CheckWorldLayer((const WORD*)&dwKey);
     }
-    // The world object is not checked again here (NULL crashes in GetLayer).
-    CGameWorldLayer* pLayer = pInstance->m_pWorld->GetLayer(wLayer);
+    // Without a world object there is no layer (the binary does not check it again and crashes in
+    // GetLayer).
+    CGameWorldLayer* pLayer = pWorld ? pWorld->GetLayer(wLayer) : NULL;
     if (pLayer)
     {
         CTriggeredActorMgr* pMgr = &pLayer->m_ActorMgr;
@@ -254,6 +262,7 @@ void CGameSJ_TempleOfHaroerisGate::OpenGates()
         if (!pSpawner)
         {
             BSAssertFail();
+            g_pBSNet->ReleaseMsg(pMsg);
             return;
         }
         TriggeredActorStep* pStep = pSpawner->AddStep();
@@ -270,6 +279,7 @@ void CGameSJ_TempleOfHaroerisGate::OpenGates()
         if (!pSender)
         {
             BSAssertFail();
+            g_pBSNet->ReleaseMsg(pMsg);
             return;
         }
         CMsg* pCreateMsg = g_pBSNet->AllocMsg(FALSE);

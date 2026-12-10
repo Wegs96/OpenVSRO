@@ -55,6 +55,7 @@ struct transaction;
 
 // The transactions are linked in CClassLink<transaction> (0xC66910 .. 0xC66924) only when the
 // auto link flag is set, which nothing does (see GS-312); its Unlink asserts an empty list.
+// The specialisation precedes the CClassLink<> member, so every Unlink instantiation sees it.
 template <>
 struct CClassLinkTraits<transaction>
 {
@@ -86,6 +87,11 @@ public:
     virtual void Unlock() = 0;                                                  // 7
     // vf08 (0x46C5C0): "unknown".
     virtual void Dump();                                                        // 8
+
+    // sub_4E7310 (job in esi; GObjPC.cpp): starts the transaction in the overlapped job manager
+    // (0xD6A950, asserted); when it does not start, its slot 3 gets the error 2 and the result
+    // is FALSE.
+    BOOL Start();
 
     static transaction* FromLink(CClassLink<transaction>* pLink)
     {
@@ -148,6 +154,14 @@ public:
     DWORD           m_dwParam4;         // +40 not set by the constructor
     DWORD           m_dwParam5;         // +44 not set by the constructor
     sGuildJobData   m_GuildJob;         // +48
+    // Party.cpp (the party failures): kind 1 finds the requester (+2C) and the target (+30) by
+    // JID, else by object ID.
+    void FindPlayers(BYTE byKind, CGObjPC** ppRequester, CGObjPC** ppTarget) const;
+    // sub_4EA0D0 (query type in bl, value in edi; target, requester ID, request value, three
+    // DWORDs pushed; GObjPC.cpp): posts a trs_wait_response (opcode 0x3080) owned by the
+    // target; FALSE when it fails (the job is deleted).
+    static BOOL Post(BYTE byQueryType, DWORD dwValue, CGObjChar* pTarget, DWORD dwRequesterID,
+                     DWORD dwRequestValue, DWORD dwParam2, DWORD dwParam3, DWORD dwParam4);
 };
 
 C_ASSERT(FIELD_OFFSET(trs_wait_response, m_dwSubjectID) == 0x24);
@@ -165,7 +179,7 @@ C_ASSERT(sizeof(trs_wait_response) == 0x54);
 // The failure answers of the guild and training camp jobs (the helpers of their managers'
 // failure handlers sub_5CC8D0 / sub_5E0FA0, job in a register): the requester (+2C, a JID) gets
 // the error under the answer opcode when he is still online. One function per opcode in the
-// binary; every caller ignores eax (the result of sub_4E7250 or the NULL player).
+// binary.
 template <WORD wOpcode>
 void WaitResponse_SendError(trs_wait_response* pJob, WORD wError)
 {
@@ -537,22 +551,6 @@ inline CLogBuilder* GetSingleton_CLogBuilder()
 // ---------------------------------------------------------------------------------------------
 // Provided by GS19 / GS20 (CGObj): the position fields read by FormatPosition.
 
-// +0x128: the region of the object; its +0x10 holds the region data with the name at +0x30.
-inline void* CGObj::GetRegion()
-{
-    return m_pRegion;
-}
-
-inline const std::string& GObjRegion_GetName(void* pRegion)
-{
-    return *(const std::string*)(*(BYTE**)((BYTE*)pRegion + 0x10) + 0x30);
-}
-
-// +0x84 region ID, +0x88 / +0x8C / +0x90 position.
-inline WORD GObj_GetRegionID(CGObj* pObj)
-{
-    return pObj->m_WorldContext.m_wRegionID;
-}
 
 inline const Vector3* CGObj::GetPos()
 {
@@ -563,7 +561,7 @@ inline const Vector3* CGObj::GetPos()
 // The calls of FillCharLog / FillItemLog into the game objects. Defined by GS34 / GS36 (CGObj,
 // CGObjChar, CGObjPC, CGObjCOS); the owners turn them into the class's virtuals.
 
-class CGameReferenceData;
+class CReferenceData;
 
 struct RefSiegeFortress;
 
@@ -573,16 +571,6 @@ inline const char* CGObj::GetName()
     return GObj_Cast(this)->GetCharName();
 }
 
-// The owner of a pet / mercenary (+0x1CD8).
-inline CGObjChar* GObjCOS_GetOwner(CGObj* pObj)
-{
-    return *(CGObjChar**)((BYTE*)pObj + 0x1CD8);
-}
-
-// sub_46C3E0 (reference data in ecx, fortress ID in edi; FillCharLog, sub_62A520): the
-// fortress of the ID in the fortress vector (+0x9FC), NULL when there is none.
-RefSiegeFortress* GameReferenceData_FindSiegeFortress(CGameReferenceData* pRef,
-                                                      int nFortressID);
 
 // sub_466D70 (storage in eax; FillItemLog, sub_4E73D0): +0x14 is set and +0x18 is not -1.
 class CGStorage;
@@ -595,9 +583,6 @@ class CGStorage;
 // Item fields: two 64-bit values (+0x160 / +0x168), a string (+0x170) and a WORD (+0x194).
 // CGItem::ReadID64 / GetSerial64 / GetDropper (GItem.h), GetMaxDurability (GItemEquip.cpp).
 
-// sub_60E060 (block in esi; GS80): the trijob level of the trijob block of a player (+0x1FB4;
-// asserts its record +4, BYTE +0x1D of it).
-BYTE TrijobBlock_GetLevel(void* pBlock);
 
 // The player fields of the logs (the chest gold +0x1CA8, the guild chest gold +0x2000, the three
 // DWORDs +0x2188, the tokens +0x22A4) are members of CGObjPC (GObjPC.h).

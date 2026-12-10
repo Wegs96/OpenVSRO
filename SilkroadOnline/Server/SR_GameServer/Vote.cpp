@@ -184,7 +184,7 @@ WORD CVoteManager::Vote(DWORD dwVoteID, DWORD dwCharID, BYTE byChoice)
 }
 
 // sub_5E84E0
-BOOL CVoteManager::OnVoteValueChanged(CMsg* pMsg)
+void CVoteManager::OnVoteValueChanged(CMsg* pMsg)
 {
     DWORD dwVoteID;
     DWORD dwValue;
@@ -192,14 +192,23 @@ BOOL CVoteManager::OnVoteValueChanged(CMsg* pMsg)
     *pMsg >> dwValue;
     CVote* pVote = FindVote(dwVoteID);
     if (!pVote)
-        return BSAssertFail();
+    {
+        BSAssertFail();
+        return;
+    }
     pVote->m_dw14 = dwValue;
     if (pVote->m_byKind)
-        return BSAssertFail();
+    {
+        BSAssertFail();
+        return;
+    }
     CGuild* pGuild = GetSingleton_CGuildManager()->FindGuild(pVote->m_dw10);
     if (!pGuild)
-        return BSAssertFail();
-    return pGuild->OnVoteNotify(pVote, 5, 0, 0);
+    {
+        BSAssertFail();
+        return;
+    }
+    pGuild->OnVoteNotify(pVote, 5, 0, 0);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -292,9 +301,7 @@ void CVote::ClearResults()
     m_mapResult.clear();
 }
 
-// sub_5E7A70
-// BUG(GS-2910): on the failure path the ballot goes back to its pool while the vote's map
-// still holds it (an existing ballot or the one just inserted): a dangling pointer.
+// sub_5E7A70. On the failure path the ballot stays in the vote's map (ClearResults frees it).
 BOOL CVote::OnBallot(DWORD dwCharID, BYTE byChoice)
 {
     BYTE byOldChoice = 0xFF;
@@ -328,7 +335,6 @@ BOOL CVote::OnBallot(DWORD dwCharID, BYTE byChoice)
     if (!pGuild)
     {
         BSAssertFail();
-        CVoteResult::FreePtr(pResult);
         return FALSE;
     }
     if (byChoice >= m_vecTally.size())
@@ -431,8 +437,8 @@ void CVoteManager::OnBallotMsg(CMsg* pMsg)
 }
 
 // sub_5E8400
-// BUG(GS-2911): for an unknown guild the vote is removed twice; the second call looks up the
-// reset vote (ID 0) and only asserts.
+// An unknown guild removes the vote once (the binary removes it twice; the second call looks up
+// the reset vote, ID 0, and only asserts).
 void CVoteManager::OnVoteFinishedMsg(CMsg* pMsg)
 {
     DWORD dwVoteID = pMsg->ReadForwardOnly<DWORD>();
@@ -454,7 +460,6 @@ void CVoteManager::OnVoteFinishedMsg(CMsg* pMsg)
     {
         RemoveVote(pVote);
         BSAssertFail();
-        RemoveVote(pVote);
         return;
     }
     DWORD dwValue = 0;

@@ -88,7 +88,7 @@ bool AQ_SiegeDataUpdater::ReadRequest(CMsg* pMsg, DWORD dwRelayID)
 bool AQ_SiegeDataUpdater::Execute()
 {
     BeginResponse(AQ_OPCODE_SIEGE_DATA_UPDATE);
-    AQ_WriteString(m_pResponse, m_strDesc);
+    m_pResponse->WriteString(m_strDesc.c_str());
     if (!g_pShardDB)
     {
         m_byResult = AQ_RESULT_FAILED;
@@ -119,8 +119,8 @@ bool AQ_AssociationReputation::Execute()
     query.m_nBufferSize = 4;
     query.m_nRowSize = 4;
     query.m_nSession = 0;
-    // BUG(SM-300): the statement text is passed as the format string.
-    return query.ExecuteFormat(m_strQuery.c_str()) >= 0;
+    // The statement goes through "%s" (the original passes it as the format string).
+    return query.ExecuteFormat("%s", m_strQuery.c_str()) >= 0;
 }
 
 bool AQ_AssociationReputation::OnComplete()
@@ -231,7 +231,7 @@ bool AQ_CharDataEditor::OnComplete()
         return false;
 
     CMassiveMsg* pResponse = m_pResponse;
-    AQ_WriteString(pResponse, m_pEditor->m_strMessage);
+    pResponse->WriteString(m_pEditor->m_strMessage.c_str());
     CMassiveMsg* pReply = m_pEditor->m_pReply;
     BYTE byOK = 1;
     BYTE byFlag = m_pEditor->m_byQueryType;
@@ -244,7 +244,7 @@ bool AQ_CharDataEditor::OnComplete()
 
 bool AQ_CharDataEditor::OnFail()
 {
-    AQ_WriteString(m_pResponse, m_pEditor->m_strMessage);
+    m_pResponse->WriteString(m_pEditor->m_strMessage.c_str());
     return AQ_Base::OnFail();
 }
 
@@ -336,7 +336,7 @@ bool AQ_CharDataEditor2::OnComplete()
         BSAssertFail();
     if (!g_pMainProcess)
         BSAssertFail();
-    ShardIntegrate_OnQueryResult(this, TRUE);
+    OnIntegrateResult(TRUE);
     return true;
 }
 
@@ -346,7 +346,7 @@ bool AQ_CharDataEditor2::OnFail()
         BSAssertFail();
     if (!g_pMainProcess)
         BSAssertFail();
-    ShardIntegrate_OnQueryResult(this, FALSE);
+    OnIntegrateResult(FALSE);
     return true;
 }
 

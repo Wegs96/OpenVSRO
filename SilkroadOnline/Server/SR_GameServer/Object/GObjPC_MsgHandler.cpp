@@ -2,7 +2,7 @@
 #include "SR_GameServer/WorldContextController.h"
 #include "SR_GameServer/GPackageItem.h"          // CGShopAppGroup::SendStockInfo
 #include "SR_GameServer/ShopAppFactory.h"        // CGShopFactory
-#include "SR_GameServer/UsedItemLimit.h"         // CUsedObjectLimit (service objects)
+#include "SR_GameServer/UsedObjectLimit.h"       // CUsedObjectLimit (service objects)
 
 #include <hash_map>
 #include <string>
@@ -21,7 +21,7 @@
 #include "SR_GameServer/GameServerExtern.h"
 #include "SR_GameServer/GameWorldExtern.h"
 #include "SR_GameServer/AssociationReputationMgr.h"
-#include "SR_GameServer/GItemExpendable.h"     // GObjServiceSet_HasEntry, CGuild::GetLevelChecked, ...
+#include "SR_GameServer/GItemExpendable.h"     // CTimedJobManager::HasEntry, CGuild::GetLevelChecked, ...
 #include "SR_GameServer/GObjChar.h"
 #include "SR_GameServer/GObjNPCNPC.h"
 #include "SR_GameServer/GObjPC.h"
@@ -39,7 +39,7 @@
 #include "SR_GameServer/GObjCOS.h"
 #include "SR_GameServer/PCClientConfig.h"
 #include "SR_GameServer/AsyncQuery_ItemQuotation.h"
-#include "SR_GameServer/OpenMarketAgent.h"          // GObjServiceSet_FindByKind
+#include "SR_GameServer/OpenMarketAgent.h"          // CTimedJobManager::FindByCategory
 #include "SR_GameServer/OpenMarketMgr.h"
 #include "BSNet/IBSNet.h"
 #include "SR_GameServer/GObjPC_Party.h"
@@ -74,7 +74,6 @@
 #include "SR_GameServer/GameWorld_Siege.h"
 #include "SR_GameServer/GItem.h"
 #include "SR_GameServer/GItemEquip.h"
-#include "SR_GameServer/TJ_CompositeItemKeeperForPet.h"
 #include "SR_GameServer/GStorageOPPool.h"
 #include "SR_GameServer/TradeMgr.h"
 #include <math.h>
@@ -122,6 +121,8 @@
 #include "SR_GameServer/EventArg.h"
 #include "NavMesh_new/RegionID.h"
 #include "SR_GameServer/MessengerMgr.h"
+#include "SR_GameServer/SkillData.h"              // Skill::sSkillActor::End
+#include "SR_GameServer/TJ_CompositeItemKeeper.h"   // COMPOSITE_WORK_*
 
 // GObjPC_Guild.cpp: the guild and union requests of a player (part 42). The requests are
 // checked here and carried out by the guild manager (CGuildManager 0xD6A994); the guild of the
@@ -162,7 +163,7 @@
 // .. 0x4ED160, 0x4EF030, 0x4F03B0 .. 0x4F0400). Most of them hand their arguments to the quest
 // manager (+0x1D98), the spot manager (+0x1DE8) or the COS of the player (+0x1CE8).
 
-// The lookups of the game server's reference data (CGameReferenceData, GS121) that the game
+// The lookups of the game server's reference data (CReferenceData, GS121) that the game
 // uses: the maps are reached by their offsets until the class is ported.
 
 // GObjPC_CallUser.cpp: the party call requests of a player (part 43, 0xB518 .. 0xB51D).
@@ -315,9 +316,7 @@ const BYTE GUILD_MIN_LEVEL          = 20;
 
 const __int64 GUILD_CREATE_GOLD     = 500000;
 
-// The timed job of the guild penalty (kind 2, ID 1), the job state without a job.
-const BYTE TIMED_JOB_PENALTY        = 2;
-
+// The timed job of the guild penalty (TIMED_JOB_PENALTY, ID 1), the job state without a job.
 const int TIMED_JOB_GUILD_PENALTY   = 1;
 
 const BYTE JOB_STATE_NONE           = 4;
@@ -426,7 +425,7 @@ CGuildCommon* CGObjPC::Guild()
 // (CGShopAppGroup::SendStockInfo sub_6199A0, GPackageItem.h).
 
 // The service objects of the service set of a player (+0x1DFC, the entry's +0x14) are the
-// limited use works (CUsedObjectLimit, UsedItemLimit.h; chunk 110 replaced the placeholders):
+// limited use works (CUsedObjectLimit, UsedObjectLimit.h; chunk 110 replaced the placeholders):
 // sub_653F70 the count byte (GetRemainCount), sub_653F20 one use (UseOnce), slot 7 (+0x1C) the
 // request with the message (Use), sub_654790 the second request (UseAvatarNotice).
 
@@ -460,11 +459,6 @@ const WORD MSG_PET_OPTION_ACK       = 0xB420;
 const WORD MSG_COS_RELEASE_ACK      = 0xB0C6;
 
 const WORD MSG_COS_SELL_ACK         = 0xB0C7;
-
-// The slot 29 values of the services of kind 5 the two service requests look up.
-const int  SERVICE_KIND_USE         = 0x55494C31;
-
-const int  SERVICE_KIND_USE2        = 0x42464931;
 
 // The longest COS name.
 const size_t COS_NAME_MAX           = 12;
@@ -791,7 +785,7 @@ const BYTE TRIJOB_JOB_STATE         = 4;
 // A player who leaves a hunter / thief job may not join for a week (timed job 2 / 2).
 const DWORD TRIJOB_REJOIN_DELAY     = 604800;
 
-// The ranking data of the reference data (CGameReferenceData +0x990 by job type for kind 0,
+// The ranking data of the reference data (CReferenceData +0x990 by job type for kind 0,
 // +0x9A0 for kind 1): the packet bytes of one ranking.
 struct TRIJOB_RANKING_DATA
 {
@@ -802,7 +796,7 @@ struct TRIJOB_RANKING_DATA
     int     nCapacity;      // +10
 };
 
-inline std::vector<TRIJOB_RANKING_DATA*>* RefData_TrijobRankings(CGameReferenceData* pRef,
+inline std::vector<TRIJOB_RANKING_DATA*>* RefData_TrijobRankings(CReferenceData* pRef,
                                                                  int nOffset)
 {
     return (std::vector<TRIJOB_RANKING_DATA*>*)((BYTE*)pRef + nOffset);
@@ -936,9 +930,6 @@ const WORD LOGOUT_ERR_TELEPORT      = 0x802;
 
 }  // namespace
 
-// sub_59EFF0 (buff in ecx, 0 pushed): the buff ends (Buff_End, GSkillObject.h).
-void Buff_End(void* pBuff, int nReason);
-
 // sub_60E800: PC_TRIJOB_BLOCK::OnTalkEnd (GObjPC.h).
 
 namespace
@@ -963,8 +954,6 @@ const BYTE PC_STATE_TALK            = 5;
 
 const BYTE PC_STATE_MENU            = 6;
 
-// The kind of the timed job registered again when a talk opens a stall or a trade.
-const int  TIMED_JOB_KIND_TRADE     = 7;
 
 // Util_StrCompareLocale (0x426F30, pszA in edi, pszB in esi): 0 when the strings are equal.
 inline int Util_StrCompareLocale(const char* pszA, const char* pszB)
@@ -977,10 +966,10 @@ inline int Util_StrCompareLocale(const char* pszA, const char* pszB)
 // The timed job of kind 7 of a player is registered again when it has one.
 void RenewTradeTimedJob(CGObjPC* pPC)
 {
-    if (GObjChar_HasEntry(pPC, TIMED_JOB_KIND_TRADE, 0))
+    if (pPC->HasTimedJob(TIMED_JOB_SPECIAL_TRADE, 0))
     {
         pPC->m_TimedJobMgr.RemoveTradeJob();
-        if (!pPC->RegisterTimedJob(TIMED_JOB_KIND_TRADE, 1, 0, 0, 0, 0, 0, 0, 0, 0))
+        if (!pPC->RegisterTimedJob(TIMED_JOB_SPECIAL_TRADE, 1, 0, 0, 0, 0, 0, 0, 0, 0))
             BSAssertFail();
     }
 }
@@ -996,15 +985,9 @@ void SendMenuEnd(CGObjChar* pChar)
 }  // namespace
 
 // The block of the trijob of a player (+0x1FB4); the original tests its address for NULL.
-void* CGObjPC::GetTrijobBlock()
+PC_TRIJOB_BLOCK* CGObjPC::GetTrijobBlock()
 {
     return &m_Trijob;
-}
-
-// The buff of the skill block +0x1EC (+0xC1C of the player).
-void* CGObjPC::GetBuffC1C()
-{
-    return m_SkillBlock.m_pHideBuff;
 }
 
 // The storage operation handlers of a player, indexed by the operation byte (0xCD3B58, 0x36
@@ -1021,9 +1004,8 @@ namespace
 // (CGObjPC::InitStorageOpTable 0x50CE80, reached from the dynamic initializer 0xACBC20; it
 // returns the object). The operations 0x0E, 0x0F, 0x15, 0x16, 0x19, 0x1C, 0x22, 0x25, 0x26,
 // 0x29 and 0x2C .. 0x35 keep a null handler (StorageOperation refuses 0x0E / 0x0F / 0x15 /
-// 0x16 / 0x22 before the call). The order of the stores is the original's.
-// BUG(GS-876): the other empty entries are called: operations 0x19, 0x1C, 0x25, 0x26, 0x29 and
-// 0x2C .. 0x35 jump to address 0.
+// 0x16 / 0x22 before the call, the others as out of range). The order of the stores is the
+// original's.
 struct PC_STORAGE_OP_TABLE_INIT
 {
     PC_STORAGE_OP_TABLE_INIT()
@@ -1092,7 +1074,7 @@ const BYTE STORAGE_FIRST_INV_SLOT   = 13;
 
 const BYTE STORAGE_OP_COUNT         = 0x36;
 
-// The inlined tail of StorageUpdate_Post: a job that fails Init goes back to its pool (slot 3).
+// The inlined tail of STORAGE_UPDATE::Post: a job that fails Init goes back to its pool (slot 3).
 template <class T>
 WORD PostUpdaterJob(T* pJob, STORAGE_UPDATE* pUpdate)
 {
@@ -1127,9 +1109,6 @@ const float TRADE_MAX_DISTANCE      = 320.0f;
 
 typedef std::map<DWORD, const BYTE*> RefByIDMap;
 
-// The configuration values (+0xA98): name -> RefShardContentConfig (value +0x3C, type +0x58,
-// std::string each; the original reads their buffers at +0x40 / +0x5C).
-typedef std::map<std::string, const BYTE*> RefConfigMap;
 
 inline const std::string& RefParam_Value(const BYTE* pParam)
 {
@@ -1377,9 +1356,7 @@ const WORD FORTRESS_ERROR_TIMED_JOB     = 0x7C08;
 
 const WORD FORTRESS_ERROR_WORLD         = 0x7C09;
 
-// The timed job of the fortress teleport: kind 2, ID 5, 600 seconds.
-const int TIMED_JOB_KIND                = 2;
-
+// The timed job of the fortress teleport: TIMED_JOB_PENALTY, ID 5, 600 seconds.
 const DWORD TIMED_JOB_FORTRESS_TELEPORT = 5;
 
 const DWORD FORTRESS_TELEPORT_TIME      = 600;
@@ -1754,12 +1731,12 @@ BOOL CGObjChar::HasInteraction(BYTE byKind)
     return m_setInteractionPerGObj.find(byKind) != m_setInteractionPerGObj.end();
 }
 
-void PCQuest_StoreQuestData(PC_QUEST_DATA_HEAD* pQuest)
+void PC_QUEST_DATA_HEAD::StoreQuestData()
 {
-    CInstanceQuest* pRecord = pQuest->pRecord;
-    pRecord->SetColumn(&InstanceQuestData::QuestData1, pQuest->nQuestData1);
-    pRecord = pQuest->pRecord;
-    pRecord->SetColumn(&InstanceQuestData::QuestData2, pQuest->nQuestData2);
+    CInstanceQuest* pRecord = this->pRecord;
+    pRecord->SetColumn(&InstanceQuestData::QuestData1, nQuestData1);
+    pRecord = this->pRecord;
+    pRecord->SetColumn(&InstanceQuestData::QuestData2, nQuestData2);
 }
 
 PFN_PC_MSG_HANDLER g_apfnPCMsgHandler[0x800];
@@ -1774,7 +1751,7 @@ C_ASSERT(sizeof(PFN_PC_MSG_HANDLER) == 8);
 int CGObjPC::DispatchMsg(CMsg* pMsg)
 {
     if (pMsg)
-        SuspectUserManager_LogMsg(GetSingleton_CSuspectUserManager(), this, pMsg);
+        GetSingleton_CSuspectUserManager()->LogMsg(this, pMsg);
     WORD wOpcode = pMsg->GetOpcode();
     WORD wIndex = wOpcode & 0x7FF;
     g_wLastPCMsgIndex = wIndex;
@@ -2050,7 +2027,7 @@ void CGObjPC::OnQuestReqB0D8(CMsg* pMsg)
 {
     DWORD dwQuestID;
     *pMsg >> dwQuestID;
-    QuestMgr_RequestB0D8(&m_QuestManager, dwQuestID);
+    m_QuestManager.RequestB0D8(dwQuestID);
 }
 
 // sub_516820 (__thiscall player): {quest ID} to the quest manager (sub_571970).
@@ -2058,7 +2035,7 @@ void CGObjPC::OnQuestReqB0DB(CMsg* pMsg)
 {
     DWORD dwQuestID;
     *pMsg >> dwQuestID;
-    QuestMgr_RequestB0DB(&m_QuestManager, dwQuestID);
+    m_QuestManager.RequestB0DB(dwQuestID);
 }
 
 // sub_516960: the 0x700D request is skipped while the shard information has locale 0;
@@ -2480,7 +2457,7 @@ void CGObjPC::ApplyEquipChanges(STORAGE_UPDATE* pUpdate, WORD* pwResult)
     for (size_t i = 0; i < vecUnequipped.size(); ++i)
     {
         CGItem* pItem = vecUnequipped[i];
-        RemoveParamKeeperItemEntry_2(pItem, this, 0);
+        RemoveItemParamEntries(pItem, 0);
         if (pItem->IsDevilSpirit() == 1)
         {
             // The DWORD 2 is compared as a WORD.
@@ -2514,19 +2491,19 @@ void CGObjPC::ApplyEquipChanges(STORAGE_UPDATE* pUpdate, WORD* pwResult)
 // The storage updater job of the update: AQ_SlotUpdater for parameter 0 == 1, the package item
 // updater for the operations 8, 0x13, 0x18 and 0x2B, AQ_StorageUpdater otherwise. 1 when it is
 // posted, 0x1811 otherwise (an update without a player asserts).
-WORD StorageUpdate_Post(STORAGE_UPDATE* pUpdate)
+WORD STORAGE_UPDATE::Post()
 {
-    if (!pUpdate->m_pPC)
+    if (!m_pPC)
     {
         BSAssertFail();
         return STORAGE_ERR_POST_FAILED;
     }
-    if (pUpdate->m_adwParam[0] == 1)
-        return PostUpdaterJob(AQ_SlotUpdater::Alloc(), pUpdate);
-    BYTE byOperation = pUpdate->m_byOperation;
+    if (m_adwParam[0] == 1)
+        return PostUpdaterJob(AQ_SlotUpdater::Alloc(), this);
+    BYTE byOperation = m_byOperation;
     if (byOperation == 8 || byOperation == 0x13 || byOperation == 0x2B || byOperation == 0x18)
-        return PostUpdaterJob(AQ_StorageUpdaterForPacakageItem::Alloc(), pUpdate);
-    return PostUpdaterJob(AQ_StorageUpdater::Alloc(), pUpdate);
+        return PostUpdaterJob(AQ_StorageUpdaterForPacakageItem::Alloc(), this);
+    return PostUpdaterJob(AQ_StorageUpdater::Alloc(), this);
 }
 
 // dwArg1: the storage request (CMsg*). The player stops, the update is read and checked, the
@@ -2537,7 +2514,7 @@ void CGObjPC::StorageOperation(DWORD dwArg1)
     CMsg* pMsg = (CMsg*)dwArg1;
     StopMove(GetMoveAngle(), 1);
     STORAGE_UPDATE update;
-    Msg_ReadStorageUpdate(pMsg, &update);
+    update.Read(pMsg);
 
     WORD wResult = 0;
     BYTE byOperation = update.m_byOperation;
@@ -2578,7 +2555,9 @@ void CGObjPC::StorageOperation(DWORD dwArg1)
                 wResult = STORAGE_ERR_BUSY;
             }
         }
-        if (!wResult && update.m_byOperation >= STORAGE_OP_COUNT)
+        // An operation without handler is refused like one out of range.
+        if (!wResult && (update.m_byOperation >= STORAGE_OP_COUNT
+                         || !g_apfnPCStorageOp[update.m_byOperation]))
             wResult = STORAGE_ERR_INVALID_OP;
     }
 
@@ -2638,7 +2617,7 @@ void CGObjPC::StorageOperation(DWORD dwArg1)
                         CMsg* pAck = AllocMsgForPeer(MSG_STORAGE_ACK);
                         BYTE byOk = 1;
                         pAck->WriteBytes(&byOk, 1);
-                        Msg_WriteStorageUpdate(pAck, &update, 1);
+                        update.Write(pAck, 1);
                         SendMsgToPeer(pAck);
                     }
                     return;
@@ -2652,7 +2631,7 @@ void CGObjPC::StorageOperation(DWORD dwArg1)
                 ApplyEquipChanges(&update, &wResult);
                 if (wResult != 1)
                     goto Error;
-                wResult = StorageUpdate_Post(&update);
+                wResult = update.Post();
                 if (wResult == 1)
                     return;
                 // The gold moved between the chest and the inventory goes back.
@@ -2830,9 +2809,9 @@ void CGObjPC::OnResurrectReq(CMsg* pMsg)
 // the talk state: 5 for kinds 2 and 10, 6 for the others (12 only with quotations; 35 none).
 void CGObjPC::OnNPCTalkReq(CMsg* pMsg)
 {
-    void* pBuff = GetBuffC1C();
+    Skill::sSkillActor* pBuff = m_SkillBlock.m_pHideBuff;
     if (pBuff)
-        Buff_End(pBuff, 0);
+        pBuff->End(0);
     if (IsMoving() == 1)
         StopMove(GetMoveAngle(), 1);
     if (m_pLifeState[6] || IsCasting())
@@ -2871,7 +2850,7 @@ void CGObjPC::OnNPCTalkReq(CMsg* pMsg)
                 bChanger = TRUE;
                 if (GetTrijobBlock())
                 {
-                    BYTE byType = TrijobBlock_GetType(GetTrijobBlock());
+                    BYTE byType = GetTrijobBlock()->GetJobType();
                     bRefused = byType == 0 || byType == 2;
                 }
             }
@@ -2881,7 +2860,7 @@ void CGObjPC::OnNPCTalkReq(CMsg* pMsg)
                 bChanger = TRUE;
                 if (GetTrijobBlock())
                 {
-                    BYTE byType = TrijobBlock_GetType(GetTrijobBlock());
+                    BYTE byType = GetTrijobBlock()->GetJobType();
                     bRefused = byType <= 1 || byType == 3;
                 }
             }
@@ -3000,7 +2979,7 @@ void CGObjPC::TerminateMenuReq()
                 CGame::AddCaravan(m_dwGameID);
                 char szDesc[0x100];
                 sprintf_s(szDesc, 0x100, "Trader Registered, TradeRisk: %d",
-                          Trade_GetScaleLevel((CGObjPC*)this));
+                          GetTradeScaleLevel());
                 GetSingleton_CLogBuilder()->LogChar(szDesc, this, 98, 0, 0);
                 RenewTradeTimedJob(this);
             }
@@ -3261,8 +3240,7 @@ int CGObjPC::InvestStatPoints(int nStr, int nInt)
         PCRecord(this)->SetColumn(&InstancePCData::RemainStatPoint, sPoints);
         PCRecord(this)->SetColumn(&InstancePCData::Strength,
                                  (short)(nStr + PCRecord(this)->Strength));
-        ParamKeeper_SetEntry(PARAM_STRENGTH, &m_Param, 0, NULL,
-                             (float)(WORD)PCRecord(this)->Strength);
+        m_Param.Set(PARAM_STRENGTH, 0, 0, (float)(WORD)PCRecord(this)->Strength);
     }
     if (nInt)
     {
@@ -3272,8 +3250,7 @@ int CGObjPC::InvestStatPoints(int nStr, int nInt)
         PCRecord(this)->SetColumn(&InstancePCData::RemainStatPoint, sPoints);
         PCRecord(this)->SetColumn(&InstancePCData::Intellect,
                                  (short)(nInt + PCRecord(this)->Intellect));
-        ParamKeeper_SetEntry(PARAM_INTELLECT, &m_Param, 0, NULL,
-                             (float)(WORD)PCRecord(this)->Intellect);
+        m_Param.Set(PARAM_INTELLECT, 0, 0, (float)(WORD)PCRecord(this)->Intellect);
     }
     SendCharStats();
     return 1;
@@ -3377,15 +3354,14 @@ void CGObjPC::ReleaseCOS(DWORD* pdwReason, BYTE byFlag, DWORD dwArg, DWORD dwCOS
 }
 
 // The two DWORDs of the request are read; the service of kind 5 with the values
-// (SERVICE_KIND_USE, the second DWORD) handles the message when it has a count left (0x18C6
+// (COMPOSITE_WORK_USED_ITEM_LIMIT, the second DWORD) handles the message when it has a count left (0x18C6
 // without one) and is used once; the answer is {1, both DWORDs}, an error 2 without a service.
 void CGObjPC::OnServiceUseReq(CMsg* pMsg)
 {
     WORD wResult = 2;
     DWORD dwArg1 = pMsg->ReadForwardOnly<DWORD>();
     DWORD dwArg2 = pMsg->ReadForwardOnly<DWORD>();
-    CTimedJob* pEntry = GObjServiceSet_FindKind5(
-        ServiceSet(), SERVICE_KIND_USE, dwArg2);
+    CTimedJob* pEntry = m_TimedJobMgr.FindCompositeItemJob(COMPOSITE_WORK_USED_ITEM_LIMIT, dwArg2);
     if (pEntry)
     {
         void* pObj = *(void**)((BYTE*)pEntry + 0x14);
@@ -3416,15 +3392,14 @@ void CGObjPC::OnServiceUseReq(CMsg* pMsg)
     SendError(MSG_SERVICE_USE_ACK, wResult);
 }
 
-// The same for the service SERVICE_KIND_USE2 through sub_654790; the answer is {result byte,
+// The same for the composite work COMPOSITE_WORK_BUFF_ITEM through sub_654790; the answer is {result byte,
 // both DWORDs}.
 void CGObjPC::OnServiceUse2Req(CMsg* pMsg)
 {
     WORD wResult = 2;
     DWORD dwArg1 = pMsg->ReadForwardOnly<DWORD>();
     DWORD dwArg2 = pMsg->ReadForwardOnly<DWORD>();
-    CTimedJob* pEntry = GObjServiceSet_FindKind5(
-        ServiceSet(), SERVICE_KIND_USE2, dwArg2);
+    CTimedJob* pEntry = m_TimedJobMgr.FindCompositeItemJob(COMPOSITE_WORK_BUFF_ITEM, dwArg2);
     if (!pEntry)
     {
         SendError(MSG_SERVICE_USE2_ACK, wResult);
@@ -3539,8 +3514,12 @@ void CGObjPC::OnCOSStoreReq(CMsg* pMsg)
         SendError(MSG_COS_STORE_ACK, 3);
         return;
     }
-    // BUG(GS-814): the COS of the entry is used without a NULL test.
     CGObjCOS* pCOS = pData->m_pCOS;
+    if (!pCOS)                                  // as a missing entry
+    {
+        SendError(MSG_COS_STORE_ACK, 3);
+        return;
+    }
     GOBJ_PLACE& cosPlace = pCOS->GetPlace();
     GOBJ_PLACE& pcPlace = GetPlace();
     Vector3 vOffset;
@@ -3725,7 +3704,7 @@ void CGObjPC::OnTrijobJoinReq(CMsg* pMsg)
         SendError(MSG_TRIJOB_JOIN_ACK, TRIJOB_ERR_LEVEL);
         return;
     }
-    if (TrijobBlock_GetType(&m_Trijob))
+    if (m_Trijob.GetJobType())
     {
         SendError(MSG_TRIJOB_JOIN_ACK, TRIJOB_ERR_HAS_JOB);
         return;
@@ -3736,7 +3715,7 @@ void CGObjPC::OnTrijobJoinReq(CMsg* pMsg)
         SendError(MSG_TRIJOB_JOIN_ACK, TRIJOB_ERR_GOLD);
         return;
     }
-    if (GObjServiceSet_HasEntry((CTimedJobManager*)&m_TimedJobMgr, 2, 2) == 1)
+    if (((CTimedJobManager*)&m_TimedJobMgr)->HasJobWithID(TIMED_JOB_PENALTY, 2) == 1)
     {
         SendError(MSG_TRIJOB_JOIN_ACK, TRIJOB_ERR_SERVICE);
         return;
@@ -3764,7 +3743,7 @@ void CGObjPC::OnTrijobLeaveReq(CMsg* pMsg)
         SendError(MSG_TRIJOB_LEAVE_ACK, 3);
         return;
     }
-    BYTE byType = TrijobBlock_GetType(&m_Trijob);
+    BYTE byType = m_Trijob.GetJobType();
     if (byType < 1 || byType > 3)
     {
         SendError(MSG_TRIJOB_LEAVE_ACK, TRIJOB_ERR_TYPE);
@@ -3785,16 +3764,16 @@ void CGObjPC::OnTrijobLeaveReq(CMsg* pMsg)
         SendError(MSG_TRIJOB_LEAVE_ACK, TRIJOB_ERR_QUEST);
         return;
     }
-    if (TrijobBlock_GetType(&m_Trijob) == 1)
+    if (m_Trijob.GetJobType() == 1)
     {
         TRIJOB_JOB_DATA data;
-        data.byValue = TrijobBlock_GetType(&m_Trijob);
+        data.byValue = m_Trijob.GetJobType();
         if (!PostTrijobJob(this, TRIJOB_DELETE_SAFE_TRADE, data, 0))
             SendError(MSG_TRIJOB_LEAVE_ACK, 2);
         return;
     }
     RegisterTimedJob(2, 2, TRIJOB_REJOIN_DELAY, 0, 0, 0, 0, 0, 0, 0);
-    TrijobBlock_Sub60DB70(&m_Trijob);
+    m_Trijob.ResetJob();
     // byte_AE07FC: the empty text.
     PassTextToRecord("");
     BackupData(0x480, 0);
@@ -3820,7 +3799,7 @@ void CGObjPC::OnTrijobNickNameReq(CMsg* pMsg)
         SendNickNameError(this, 3, byKind, strName);
         return;
     }
-    BYTE byType = TrijobBlock_GetType(&m_Trijob);
+    BYTE byType = m_Trijob.GetJobType();
     if (byType < 1 || byType > 3)
     {
         SendNickNameError(this, TRIJOB_ERR_TYPE, byKind, strName);
@@ -3869,7 +3848,12 @@ void CGObjPC::OnTrijobNickNameReq(CMsg* pMsg)
         return;
     }
     char szName[0x40];
-    // BUG(GS-830): kind 0 does not limit the name length; strcpy_s fails on 64 characters.
+    // Kind 0 does not limit the name length: a name that does not fit the buffer is refused.
+    if (strName.size() >= sizeof(szName))
+    {
+        SendNickNameError(this, TRIJOB_ERR_NAME, byKind, strName);
+        return;
+    }
     strcpy_s(szName, sizeof(szName), strName.c_str());
     TRIJOB_JOB_DATA data;
     memcpy(&data, szName, sizeof(data));
@@ -3936,7 +3920,7 @@ void CGObjPC::OnTrijobRewardReq(CMsg* pMsg)
         return;
     }
     BYTE byInteraction;
-    switch (TrijobBlock_GetType(&m_Trijob))
+    switch (m_Trijob.GetJobType())
     {
     case 2:
         byInteraction = 21;
@@ -4114,7 +4098,7 @@ WORD CGObjPC::CheckTeleportLink(const RefTeleLink* pLink)
             if (it->Data1)
             {
                 const BYTE* pRef =
-                    (const BYTE*)((CReferenceData*)((GetSingleton_CGameReferenceData())))->FindRefObj(it->Data1);
+                    (const BYTE*)GetSingleton_CGameReferenceData()->FindRefObj(it->Data1);
                 if (!pRef)
                     nResult = TELEPORT_ERROR_INVALID;
                 // A missing reference object is searched as NULL all the same.
@@ -4654,7 +4638,7 @@ WORD CGObjPC::CheckGuildCreate(DWORD* pdwPenalty)
     if (GetJobState() != JOB_STATE_NONE)
         return GUILD_ERROR_JOB;
     CTimedJob* pEntry =
-        GObjServiceSet_FindEntry(ServiceSet(), TIMED_JOB_PENALTY, TIMED_JOB_GUILD_PENALTY);
+        m_TimedJobMgr.FindJobWithID(TIMED_JOB_PENALTY, TIMED_JOB_GUILD_PENALTY);
     if (!pEntry)
         return m_pGuildMember ? GUILD_ERROR_IN_GUILD : 1;
     // CDateTime::GetCurrent (0x4B51D0), CDateTime(__time32_t) (IDA's CTJ_PenaltyKeeper::
@@ -4673,8 +4657,7 @@ WORD CGObjPC::CheckGuildInvitee(CGObjPC* pInviter)
         return GUILD_ERROR_BUSY;
     if (GetLifeState() != 1)
         return GUILD_ERROR_INVALID;
-    if (GObjServiceSet_HasEntry(ServiceSet(), TIMED_JOB_PENALTY,
-                                TIMED_JOB_GUILD_PENALTY) == 1)
+    if (m_TimedJobMgr.HasJobWithID(TIMED_JOB_PENALTY, TIMED_JOB_GUILD_PENALTY) == 1)
         return GUILD_ERROR_JOIN_PENALTY;
     if (m_pGuildMember)
     {
@@ -5377,7 +5360,7 @@ void CGObjPC::OnQuestReq5167D0(CMsg* pMsg)
 {
     DWORD dwQuestID;
     *pMsg >> dwQuestID;
-    QuestMgr_Sub571B80(&m_QuestManager, dwQuestID);
+    m_QuestManager.Sub571B80(dwQuestID);
 }
 
 // sub_516870 (__thiscall player): the bits of the QWORD go into QuestData1 of the player's
@@ -5390,14 +5373,13 @@ void CGObjPC::OnEventGuideReq(CMsg* pMsg)
     const BYTE* pQuest = GetSingleton_CQuestManager()->FindQuestByName("QEVENT_GUIDE");
     PC_QUEST_DATA_HEAD* pData = NULL;
     if (pQuest)
-        pData = (PC_QUEST_DATA_HEAD*)QuestMgr_FindQuestData(&m_QuestManager,
-                                                            *(const DWORD*)(pQuest + 4));
+        pData = (PC_QUEST_DATA_HEAD*)m_QuestManager.FindQuestData(*(const DWORD*)(pQuest + 4));
     BYTE byResult;
     WORD wLen;
     if (pData)
     {
         pData->nQuestData1 |= nBits;
-        PCQuest_StoreQuestData(pData);
+        pData->StoreQuestData();
         byResult = 1;
         pAck->WriteBytes(&byResult, 1);
         wLen = 8;
@@ -5421,7 +5403,7 @@ void CGObjPC::OnSkillRestoreReq(CMsg* pMsg)
     *pMsg >> dwRefItemID;
     *pMsg >> dwValue;
     *pMsg >> byValue;
-    const BYTE* pRef = (const BYTE*)((CReferenceData*)((GetSingleton_CGameReferenceData())))->FindRefObj(dwRefItemID);
+    const BYTE* pRef = (const BYTE*)GetSingleton_CGameReferenceData()->FindRefObj(dwRefItemID);
     if (!pRef)
         return;
     int nKind = GetRestoreKind(RefObj_GetCodeName(pRef));
@@ -5441,7 +5423,7 @@ void CGObjPC::OnSkillRestore2Req(CMsg* pMsg)
     *pMsg >> dwRefItemID;
     *pMsg >> dwValue;
     *pMsg >> byValue;
-    const BYTE* pRef = (const BYTE*)((CReferenceData*)((GetSingleton_CGameReferenceData())))->FindRefObj(dwRefItemID);
+    const BYTE* pRef = (const BYTE*)GetSingleton_CGameReferenceData()->FindRefObj(dwRefItemID);
     if (!pRef)
         return;
     int nKind = GetRestoreKind(RefObj_GetCodeName(pRef));
@@ -6242,7 +6224,11 @@ void CGObjPC::OnCampReqB477(CMsg* pMsg)
         pMsg->SkipRemaining();
         return;
     }
-    // BUG(GS-852): the camp is not tested; a player without one crashes the server here.
+    if (!m_pTrainingCamp)
+    {
+        SendRefused(this, pMsg, MSG_CAMP_B477_ACK, CAMP_ERROR_NO_CAMP);
+        return;
+    }
     if (!m_pTrainingCamp->IsMemberLeader(CharID()))
     {
         SendRefused(this, pMsg, MSG_CAMP_B477_ACK, CAMP_ERROR_NOT_LEADER);
@@ -6410,7 +6396,7 @@ void CGObjPC::OnFortressTeleportReq(CMsg* pMsg)
         }
         if (!g_pGameReferenceData)
             BSAssertFail();
-        pStruct = GameReferenceData_PickFortressStruct(g_pGameReferenceData, wFortressID, 2, 0);
+        pStruct = g_pGameReferenceData->PickFortressStruct(wFortressID, 2, 0);
         if (!pStruct)
         {
             wResult = FORTRESS_ERROR_STRUCT;
@@ -6428,12 +6414,12 @@ void CGObjPC::OnFortressTeleportReq(CMsg* pMsg)
             goto refused;
         }
     }
-    if (GObjChar_HasEntry(this, TIMED_JOB_KIND, TIMED_JOB_FORTRESS_TELEPORT))
+    if (HasTimedJob(TIMED_JOB_PENALTY, TIMED_JOB_FORTRESS_TELEPORT))
     {
         wResult = FORTRESS_ERROR_TIMED_JOB;
         goto refused;
     }
-    if (!RegisterTimedJob(TIMED_JOB_KIND, TIMED_JOB_FORTRESS_TELEPORT,
+    if (!RegisterTimedJob(TIMED_JOB_PENALTY, TIMED_JOB_FORTRESS_TELEPORT,
                                  FORTRESS_TELEPORT_TIME, 0, 0, 0, 0, 0, 0, 0))
         BSAssertFail();
     {
@@ -6477,8 +6463,7 @@ void CGObjPC::OnServiceEntryReq(CMsg* pMsg)
     BYTE byValue;
     *pMsg >> byKind;
     *pMsg >> byValue;
-    CTimedJob* pEntry =
-        GObjServiceSet_FindByKind((CTimedJobManager*)&m_TimedJobMgr, byKind);
+    CTimedJob* pEntry = m_TimedJobMgr.FindByCategory(byKind);
     if (pEntry)
         ((CTJ_PremiumKeeper*)pEntry)->OnServiceEntryReq(byValue);   // sub_653560
 }
@@ -6508,7 +6493,7 @@ void CGObjPC::SendTrijobState(DWORD dwMask)
     CGObjPC* pPC = (CGObjPC*)pChar;
     BYTE byMask = (BYTE)dwMask;
     PC_TRIJOB_BLOCK* pBlock = &pPC->m_Trijob;
-    if (!pBlock || TrijobBlock_GetType(pBlock) != 1)
+    if (!pBlock || pBlock->GetJobType() != 1)
         return;
     BYTE bySafetyNum = 0;
     int nSafetyNum = 0;
@@ -6582,9 +6567,9 @@ void CGObjPC::NotifyClientAPIconStatus()
         return;
     if (!g_pGameReferenceData)
         BSAssertFail();
-    CGameReferenceData* pRef = g_pGameReferenceData;
+    CReferenceData* pRef = g_pGameReferenceData;
     GOBJ_POSITION pos;
-    const BYTE* pWorld = GameReferenceData_FindWorldRef(pRef, GetWorldID(&pos)->wGameWorldID);
+    const BYTE* pWorld = pRef->FindWorldRef(GetWorldID(&pos)->wGameWorldID);
     if (!pWorld)
     {
         BSAssertFail();
@@ -6626,7 +6611,7 @@ void CGObjPC::OnAssociationInfoReq(CMsg* pMsg)
         SendAssociationFailure(this, pAck, 0);
         return;
     }
-    if (!TrijobBlock_GetType(pBlock))
+    if (!pBlock->GetJobType())
     {
         SendAssociationFailure(this, pAck, 3);
         return;
@@ -6654,14 +6639,14 @@ void CGObjPC::OnAssociationInfoReq(CMsg* pMsg)
                 SendAssociationFailure(this, pAck, 2);
                 return;
             }
-            if (TrijobBlock_GetType(&m_Trijob) == 3 ||
-                TrijobBlock_GetType(&m_Trijob) == 1)
+            if (m_Trijob.GetJobType() == 3 ||
+                m_Trijob.GetJobType() == 1)
             {
                 SendAssociationFailure(this, pAck, 1);
                 return;
             }
         }
-        else if (TrijobBlock_GetType(&m_Trijob) == 2)
+        else if (m_Trijob.GetJobType() == 2)
         {
             SendAssociationFailure(this, pAck, 1);
             return;
@@ -7090,11 +7075,10 @@ void CGObjPC::OnReturnToSavedPlaceReq(CMsg* pMsg)
 }
 
 // sub_51D260 (the map +0xB8)
-const BYTE* GameReferenceData_PickFortressStruct(CGameReferenceData* pRef, WORD wValue,
-                                                 BYTE byMode, DWORD dwFortressID)
+const BYTE* CReferenceData::PickFortressStruct(WORD wValue, BYTE byMode, DWORD dwFortressID)
 {
     std::vector<const BYTE*> vecFound;
-    RefByIDMap& map = *(RefByIDMap*)((BYTE*)pRef + 0xB8);
+    RefByIDMap& map = reinterpret_cast<RefByIDMap&>(m_mapTeleport);
     unsigned int nCount = map.size();
     RefByIDMap::iterator it = map.begin();
     for (unsigned int i = 0; i < nCount; ++i, ++it)
@@ -7111,8 +7095,7 @@ const BYTE* GameReferenceData_PickFortressStruct(CGameReferenceData* pRef, WORD 
             {
                 if (!g_pGameReferenceData)
                     BSAssertFail();
-                DWORD dwID = GameReferenceData_FindFortressID(
-                    g_pGameReferenceData, *(const std::string*)(pRefObj + 0x164));
+                DWORD dwID = g_pGameReferenceData->FindFortressID(*(const std::string*)(pRefObj + 0x164));
                 WORD wTypeID = *(const WORD*)(pRefObj + 0x80);
                 bMatch = (wTypeID & 2) == 0 && (wTypeID & 0x1C) == 0x10 &&
                          (wTypeID & 0x60) == 0x20 && (wTypeID & 0x780) == 0x80 &&
@@ -7153,13 +7136,12 @@ const BYTE* GameReferenceData_PickFortressStruct(CGameReferenceData* pRef, WORD 
 }
 
 // sub_51D0B0 (the map +0xA98)
-const BYTE* GameReferenceData_FindConfig(CGameReferenceData* pRef, const std::string& strName)
+const BYTE* CReferenceData::FindConfig(const std::string& strName)
 {
-    RefConfigMap& map = *(RefConfigMap*)((BYTE*)pRef + 0xA98);
-    RefConfigMap::iterator it = map.find(strName);
-    if (it == map.end())
+    RefShardContentConfigMap::iterator it = m_mapShardContentConfig.find(strName);
+    if (it == m_mapShardContentConfig.end())
         return NULL;
-    return it->second;
+    return (const BYTE*)it->second;
 }
 
 // sub_51CF70
@@ -7168,7 +7150,7 @@ BOOL GameReferenceData_GetConfigIntStr(std::string strName, int* pnValue)
     std::string strKey(strName.c_str());
     if (!g_pGameReferenceData)
         BSAssertFail();
-    const BYTE* pConfig = GameReferenceData_FindConfig(g_pGameReferenceData, strKey);
+    const BYTE* pConfig = g_pGameReferenceData->FindConfig(strKey);
     if (!pConfig)
     {
         BSAssertFail();

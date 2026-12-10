@@ -12,9 +12,14 @@ class CGObjChar;
 
 class CMsg;
 
-class CSkillData;
+struct RefSkill;
 
 struct GOBJ_PLACE;
+
+namespace Skill
+{
+struct sSkillPreEngageData;
+}
 
 // GCharAutoCommandActor.cpp: the automatic commands of a character (attack, pick up, trace, skill,
 // buff cancel) that the client queues with 0x7074 and the server carries out over several
@@ -62,17 +67,23 @@ public:
     BYTE                m_bInUse;           // +04 1 while handed out
     BYTE                m_byType;           // +05 AUTO_CMD_*
     BYTE                m_pad06[2];         // +06
-    const CSkillData*   m_pSkill;           // +08 AUTO_CMD_SKILL / AUTO_CMD_CANCEL_BUFF
+    const RefSkill*   m_pSkill;           // +08 AUTO_CMD_SKILL / AUTO_CMD_CANCEL_BUFF
     DWORD               m_dwBuffArg;        // +0C AUTO_CMD_CANCEL_BUFF: read when the skill +0x370
     DWORD               m_dwStateTime;      // +10 GetTickCount() of the last state change
     float               m_fMinRange;        // +14
     float               m_fMaxRange;        // +18
     int                 m_nState;           // +1C AUTO_CMD_STATE_*
-    const CSkillData*   m_pChainSkill;      // +20 the skill whose chain is running
+    const RefSkill*   m_pChainSkill;      // +20 the skill whose chain is running
     DWORD               m_dwChainWait;      // +24 the duration left of the chain step
     DWORD               m_dwChainTime;      // +28 500 after a reset
     DWORD               m_dwChainExtra;     // +2C
-    BYTE*               m_pTarget;          // +30 the skill target block (sub_5AA0B0)
+    Skill::sSkillPreEngageData* m_pTarget;  // +30 the skill target block
+    // sub_4AC920's state setter (GetTickCount_wrap_5).
+    void SetState(int nState);
+    // The pool getter (marked in use) and release (Release of slot 0 inlined without the log: a
+    // command that is not in use is left alone; the pointer becomes NULL).
+    static sAutoCommand* New();                             // 0x4AC910
+    static void Delete(sAutoCommand** ppCmd);               // 0x4AC920
 };
 
 C_ASSERT(FIELD_OFFSET(sAutoCommand, m_pSkill) == 0x08);
@@ -86,16 +97,6 @@ C_ASSERT(sizeof(sAutoCommand) == 0x34);
 // The pool of the commands (0xCCF0B0; dynamic initializer sub_4AF630, exit destructor
 // sub_4AF6F0): no init function, 500 per block, no name ("Unknown").
 extern CChunkAllocatorST<sAutoCommand> g_AutoCommandPool;
-
-// sub_4AC910: a command of the pool, marked in use.
-sAutoCommand* AutoCommand_New();
-
-// sub_4AC920 (__cdecl): Release of slot 0 inlined without the log (a command that is not in use
-// is left alone); the pointer becomes NULL.
-void AutoCommand_Free(sAutoCommand** ppCmd);
-
-// sub_4AC920's state setter (GetTickCount_wrap_5: state in eax, command in esi).
-void AutoCommand_SetState(sAutoCommand* pCmd, int nState);
 
 // ---------------------------------------------------------------------------------------------
 // CGCharAutoCommandActor (vftable 0xAECD0C, 0x34 bytes; CGObjChar +0x1BC0)
@@ -129,7 +130,7 @@ public:
     void OnMotionChange(BYTE byMotion);
     // j_STL_list_Xran_60 (0x4ACC10; CGObjPC::vf360): the first command runs a skill chain.
     BOOL IsChainRunning();
-    // sub_4AEE20 (__stdcall; RemoveParamKeeperItemEntry_2, sub_4E3760): the ranges of the first
+    // sub_4AEE20 (__stdcall; CGObjPC::RemoveItemParamEntries, sub_4E3760): the ranges of the first
     // command again after a parameter change; a navigator on its target gets them.
     void RefreshRange();
 
@@ -178,6 +179,9 @@ public:
     DWORD               m_dwLastUpdate;     // +14 Update runs every 30 ms
     DWORD               m_dwRequestTime;    // +18 GetTickCount() of the last request
     PFN_HANDLER         m_apfnHandler[6];   // +1C kinds 1 .. 5; [5] stays NULL
+    // sub_4AD3E0 (__thiscall on the target; actor pushed): the distance of the owner to the target
+    // (0 and an assert without a target).
+    float GetDistanceTo(CGObj* pTarget);
 };
 
 C_ASSERT(sizeof(CGCharAutoCommandActor::PFN_HANDLER) == 4);
@@ -191,10 +195,6 @@ C_ASSERT(sizeof(CGCharAutoCommandActor) == 0x34);
 // ---------------------------------------------------------------------------------------------
 // Helpers of this part used by the others
 
-// sub_4AD3E0 (__thiscall on the target; actor pushed): the distance of the owner to the target
-// (0 and an assert without a target).
-float AutoCmd_GetDistance(CGObj* pTarget, CGCharAutoCommandActor* pActor);
-
 // ---------------------------------------------------------------------------------------------
 // Provided by the skill part (GS60 .. GS65): the skill block of a character (CGObjChar +0xA30),
 // the target block of a cast (sub_5AA0B0: +08 skill ID, +0C flags, +10 target ID, +3C the
@@ -203,7 +203,7 @@ float AutoCmd_GetDistance(CGObj* pTarget, CGCharAutoCommandActor* pActor);
 // sub_59E710 / sub_59D600 / sub_59D680 / sub_59AD90 / sub_5A0330: CGCharSkillBlock::
 // GetBasicAttackSkillID / FindUsableSkill / FindLearnedSkill / SendError / FindParam
 // (GCharSkillBlock.h).
-// sub_59EF90 CGCharSkillBlock::FindBuff, sub_59EFF0 Buff_End, sub_5AA0B0 SkillTargetBlock_New:
+// sub_59EF90 CGCharSkillBlock::FindBuff, sub_59EFF0 Skill::sSkillActor::End, sub_5AA0B0 Skill::sSkillPreEngageData::New:
 // GSkillObject.h (GS21).
 
 // Slot 402 of a structure: CGObjSiegeStruct::GetRefEventStructID (GObjSiegeStruct.h).

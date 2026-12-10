@@ -11,6 +11,8 @@
 #include <vector>
 #include "BSLib/DB/Database.h"
 
+class CMsg;
+
 // The game time of the server (CGame + 0x10): a game day lasts m_dwRate real minutes (30), one
 // game second is 1000 * m_dwRate / 1440 ms. The time is the base in seconds plus the game
 // seconds since m_dwStartTick; m_dwWrapCount counts the wraps of GetTickCount that Restart saw.
@@ -32,6 +34,9 @@ public:
     BYTE GetHour() const                        { return m_byHour; }
     BYTE GetMinute() const                      { return m_byMinute; }
     void SetHourField(BYTE byHour)              { m_byHour = byHour; }
+    // sub_4F8240 (time in eax, message in esi; sub_530D60): day, hour, minute (the 0x3027
+    // message).
+    void WriteToMsg(CMsg* pMsg) const;
 
 private:
     // The milliseconds of a game second (1000 * rate / 1440).
@@ -101,12 +106,6 @@ extern float    g_fServerEventExpBonus;         // 0xC82568 (0)
 extern float    g_fServerEventSPBonus;          // 0xC8256C (0)
 
 extern DWORD    g_bEnableScheduleJobLogFatal;   // 0xC82570 EnableScheduleJobLogFatal >= 1
-
-// sub_426410 (shard info in eax): TRUE when a battle arena kind (random, party, guild, job) is
-// enabled.
-struct sShardInfo;
-
-int ShardInfo_IsBattleArenaEnabled(const sShardInfo* pInfo);
 
 // The character data a game object is created from (RTTI CharData, vftable 0xAE0830; PCData
 // derives from it): the character record and lists of the records that belong to it (they go

@@ -11,7 +11,7 @@
 #include "SR_GameServer/EventArg.h"            // CGameWorldMgr::CreateTeleport
 #include "SR_GameServer/Game.h"                // GAME_GATE
 #include "SR_GameServer/GObjStruct.h"          // CGObjEventZone::SetZoneState
-#include "SR_GameServer/GObjNPCNPC.h"          // GameReferenceData_FindEventZoneByName
+#include "SR_GameServer/GObjNPCNPC.h"          // CReferenceData::FindEventZoneByName
 #include "SR_GameServer/GameServerExtern.h"    // GetSingleton_CGameReferenceData
 #include "SR_GameServer/AIHive.h"              // AI::CAIHive, AI::AI_HIVE_SLOT
 #include "SR_GameServer/AINest.h"              // AI::CNest
@@ -50,14 +50,15 @@ CGameTriggerAction::~CGameTriggerAction()
     CGameTriggerAction::Clear();
 }
 
-// CGameTriggerAction::vf01: the map nodes are freed (_Erase), the values stay allocated.
+// CGameTriggerAction::vf01: the parameters are deleted, then the map nodes freed (_Erase).
 void CGameTriggerAction::Clear()
 {
     CGameTriggerCommon::Clear();
     m_dwDelay = 0;
     m_strParamGroup.clear();
     m_pTrigger = NULL;
-    // BUG(GS-2331): the parameters of the map (operator new in LoadParams) are never deleted.
+    for (GameTriggerParamMap::iterator it = m_mapParam.begin(); it != m_mapParam.end(); ++it)
+        delete it->second;
     m_mapParam.clear();
 }
 
@@ -195,7 +196,7 @@ namespace
 // The game server's reference data (0xD6AA14, asserted).
 inline CReferenceData* TriggerRefData()
 {
-    return reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData());
+    return GetSingleton_CGameReferenceData();
 }
 
 }  // namespace
@@ -262,11 +263,9 @@ int CGameTriggerVariable::ClearMap(GameTriggerVariableMap* pMap)
     return 1;
 }
 
-// The variables of one trigger whose Type is the scope go into the map (sub_67DFB0's inner
-// loop). bCheckInit: the "Trigger" scope calls Init and inserts only on 1; the world scopes
-// copy the row inline.
-static void TriggerVariable_LoadOfTrigger(int nTriggerID, GameTriggerVariableMap* pMap,
-                                          LPCSTR pszScope)
+// sub_67DFB0's inner loop.
+void CGameTriggerVariable::LoadOfTrigger(int nTriggerID, GameTriggerVariableMap* pMap,
+                                         LPCSTR pszScope)
 {
     CReferenceData::RefTriggerVariableMap& mmap = TriggerRefData()->m_mmapTriggerVariable;
     std::pair<CReferenceData::RefTriggerVariableMap::iterator,
@@ -279,11 +278,15 @@ static void TriggerVariable_LoadOfTrigger(int nTriggerID, GameTriggerVariableMap
         if (!TriggerString_Equals(pRow->Type.c_str(), pszScope))
             continue;
         CGameTriggerVariable* pVariable = PoolObject_Alloc<CGameTriggerVariable>();
+        // A variable whose Init fails goes back to its pool (the binary keeps it taken).
         if (pVariable->Init(pRow) != 1)
+        {
+            pVariable->Release();
             continue;
-        // BUG(GS-2070): a second variable of the same CodeName128 is not inserted and never
-        // goes back to its pool.
-        pMap->insert(GameTriggerVariableMap::value_type(pRow->CodeName128, pVariable));
+        }
+        // A second variable of the same CodeName128 is not inserted and goes back to its pool.
+        if (!pMap->insert(GameTriggerVariableMap::value_type(pRow->CodeName128, pVariable)).second)
+            pVariable->Release();
     }
 }
 
@@ -303,13 +306,13 @@ int CGameTriggerVariable::LoadVariables(DWORD dwOwnerID, GameTriggerVariableMap*
             std::pair<BindMap::iterator, BindMap::iterator> triggers =
                 TriggerRefData()->m_mmapTriggerCategoryBindTrigger.equal_range(pCategory->ID2);
             for (BindMap::iterator itTrig = triggers.first; itTrig != triggers.second; ++itTrig)
-                TriggerVariable_LoadOfTrigger(itTrig->second->ID2, pMap, pszScope);
+                LoadOfTrigger(itTrig->second->ID2, pMap, pszScope);
         }
         return 1;
     }
     if (TriggerString_Equals("Trigger", pszScope))
     {
-        TriggerVariable_LoadOfTrigger((int)dwOwnerID, pMap, pszScope);
+        LoadOfTrigger((int)dwOwnerID, pMap, pszScope);
         return 1;
     }
     BSAssertFail();
@@ -352,11 +355,10 @@ void CGameTrigger::Clear()
 // sub_67EB20 (chunk 111; checked iterators in the binary)
 void CGameTrigger::ReleaseTriggers(std::map<DWORD, CGameTrigger*>* pMap)
 {
-    // BUG(GS-3412): the triggers are only cleared, never deleted: every trigger of a layer
-    // (operator new 0x198 in LoadTriggers) leaks when the layer is reset, re-initialised or
-    // destroyed.
+    // The binary only clears the triggers (operator new 0x198 in LoadTriggers) and leaks them;
+    // the destructor runs the same Clear.
     for (std::map<DWORD, CGameTrigger*>::iterator it = pMap->begin(); it != pMap->end(); ++it)
-        it->second->Clear();
+        delete it->second;
     pMap->clear();
 }
 
@@ -887,8 +889,7 @@ int CGameTriggerAction::Init(const RefTriggerAction* pRef, CGameTrigger* pTrigge
 {
     if (!pRef || !pTrigger)
         return 0;
-    const RefTriggerCommon* pCommon = reinterpret_cast<CReferenceData*>(
-        GetSingleton_CGameReferenceData())->FindTriggerCommon(pRef->RefTriggerCommonID);
+    const RefTriggerCommon* pCommon = GetSingleton_CGameReferenceData()->FindTriggerCommon(pRef->RefTriggerCommonID);
     if (!SetFromRef(pCommon))
         return 0;
     m_dwDelay = pRef->Delay;
@@ -901,11 +902,10 @@ int CGameTriggerAction::Init(const RefTriggerAction* pRef, CGameTrigger* pTrigge
 
 // sub_685AE0: the range of the group in the multimap +0xC30 of the reference data (the end
 // first: upper_bound, then lower_bound). A duplicate ValueCodeName128 keeps the first entry
-// (the copy of the second leaks).
+// (the copy of the second is deleted).
 BOOL CGameTriggerAction::LoadParams(const std::string& strGroup)
 {
-    CReferenceData::RefTriggerActionParamMap& mmapParam = reinterpret_cast<CReferenceData*>(
-        GetSingleton_CGameReferenceData())->m_mmapTriggerActionParam;
+    CReferenceData::RefTriggerActionParamMap& mmapParam = GetSingleton_CGameReferenceData()->m_mmapTriggerActionParam;
     CReferenceData::RefTriggerActionParamMap::iterator itEnd = mmapParam.upper_bound(strGroup);
     for (CReferenceData::RefTriggerActionParamMap::iterator it = mmapParam.lower_bound(strGroup);
          it != itEnd; ++it)
@@ -914,11 +914,15 @@ BOOL CGameTriggerAction::LoadParams(const std::string& strGroup)
         CGameTriggerParam* pParam = pRow ? new CGameTriggerParam(*pRow) : NULL;
         if (!pParam)
         {
+            for (GameTriggerParamMap::iterator itParam = m_mapParam.begin();
+                 itParam != m_mapParam.end(); ++itParam)
+                delete itParam->second;
             m_mapParam.clear();
             BSAssertFail();
             return FALSE;
         }
-        m_mapParam.insert(GameTriggerParamMap::value_type(pParam->m_strName, pParam));
+        if (!m_mapParam.insert(GameTriggerParamMap::value_type(pParam->m_strName, pParam)).second)
+            delete pParam;
     }
     return TRUE;
 }
@@ -990,10 +994,10 @@ CGameTriggerAction* CGameTriggerAction::Create(const RefTriggerAction* pRef,
         }
         if (bKnown)
         {
-            // BUG(GS-2072): an action whose slot 5 fails is not released (also conditions and
-            // events).
             if (pAction && pAction->Init(pRef, pTrigger) == 1)
                 return pAction;
+            if (pAction)                        // a failed set-up goes back to its pool
+                pAction->Release();
             return NULL;
         }
     }
@@ -1054,7 +1058,7 @@ int CGameTriggerAction_SWITCH_EVENTZONE::Init(const RefTriggerAction* pRef,
     std::string strZone;
     if (!pZoneParam->GetString(&strZone))
         return 0;
-    m_pZoneRef = GameReferenceData_FindEventZoneByName(GetSingleton_CGameReferenceData(), strZone);
+    m_pZoneRef = GetSingleton_CGameReferenceData()->FindEventZoneByName(strZone);
     if (!m_pZoneRef)
         return 0;
     if (!pSwitchParam->GetString(&m_strSwitch))

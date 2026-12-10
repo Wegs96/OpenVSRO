@@ -109,9 +109,7 @@ DWORD CRgnObject::CollectBlocks(const DWORD* /*pdwWorldLayer*/, const GOBJ_PLACE
     if (dwCell & 0x80000000)
         return dwCell;
     DWORD dwCount = (DWORD)m_vecBlock.size();
-    // BUG(GS-931): a cell index equal to the block count passes the test; the checked index
-    // below then throws std::out_of_range.
-    if (dwCell > dwCount)
+    if (dwCell >= dwCount)
         return dwCount;
     CMsgBlockObject* pBlock = &m_vecBlock[dwCell];
     if (!pBlock)
@@ -312,24 +310,6 @@ BOOL CRegion::CreateRefNPCs(WORD wWorldLayer)
     return TRUE;
 }
 
-// ---------------------------------------------------------------------------------------------
-// The region slots of the earlier parts (the regions of CMap::FindRegion are void*)
-
-int GameRegion_Enter(void* pRegion, CGObj* pObj, void* pOldRegion)
-{
-    return ((CRegion*)pRegion)->CanEnter(pObj, (CRegion*)pOldRegion);
-}
-
-void* GameRegion_GetLink(void* pRegion, GOBJ_PLACE place)
-{
-    return ((CRegion*)pRegion)->FindBlock(place);
-}
-
-int GameRegion_Slot11(void* pRegion)
-{
-    return ((CRegion*)pRegion)->IsActive();
-}
-
 void CRegion::WriteTime(int nOne, CMsg* pMsg)
 {
     SendToLayer((WORD)nOne, pMsg);
@@ -520,10 +500,10 @@ int CRgnTerrain::LinkRegion(CRegion* pRegion)
         return BSAssertFail();
     if (!pRegion->m_pRef)
         BSAssertFail();
-    WORD wOther = *(const WORD*)pRegion->m_pRef;
+    WORD wOther = pRegion->m_pRef->wRegionID;
     if (!m_pRef)
         BSAssertFail();
-    WORD wThis = *(const WORD*)m_pRef;
+    WORD wThis = m_pRef->wRegionID;
     int nDX = (int)(wOther & 0xFF) - (int)(wThis & 0xFF);
     int nDZ = (int)(wOther >> 8) - (int)(wThis >> 8);
     UINT nDir = 0;
@@ -545,7 +525,7 @@ DWORD CRgnTerrain::LinkNeighbours(const WORD* pwWorldLayer)
     DWORD dwResult = 0;
     for (int i = 0; i < 10; ++i)
     {
-        const RefRegionRow* pRef = (const RefRegionRow*)m_pRef;
+        const RefRegionRow* pRef = m_pRef;
         dwResult = (DWORD)(DWORD_PTR)pRef;
         const RefRegionRow* pLinked = pRef->apLinkedRegion[i];
         if (!pLinked)

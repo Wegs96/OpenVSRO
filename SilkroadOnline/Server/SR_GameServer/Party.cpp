@@ -451,12 +451,12 @@ void CParty::SendInfoTo(CGObjPC* pPC)
 }
 
 // sub_5BBAE0
-BOOL CParty::AddMemberShares(CGObjPC* pPC)
+void CParty::AddMemberShares(CGObjPC* pPC)
 {
     if (!pPC)
-        return FALSE;
+        return;
     if (!(m_byType & PARTY_TYPE_8_MEMBERS) || !(m_byType & PARTY_TYPE_SHARED))
-        return FALSE;
+        return;
 
     for (std::vector<DWORD>::iterator itID = pPC->m_vec21F0.begin();
          itID != pPC->m_vec21F0.end(); ++itID)
@@ -479,7 +479,6 @@ BOOL CParty::AddMemberShares(CGObjPC* pPC)
                 vecJID.push_back(pPC->GetJID());
         }
     }
-    return TRUE;
 }
 
 // sub_5BBD80. The second lookup of the binary is the map's operator[] (sub_5BFE90) on the same
@@ -601,19 +600,17 @@ void CPartyManager::SendInviteError(CGObjPC* pPC, WORD wError, WORD wOpcode)
     pPC->SendError(wOpcode, wError);
 }
 
-// Kind 1 finds the requester (+2C) and the target (+30) by JID, else by object ID.
-static void PartyJob_FindPlayers(trs_wait_response* pJob, BYTE byKind, CGObjPC** ppRequester,
-                                 CGObjPC** ppTarget)
+void trs_wait_response::FindPlayers(BYTE byKind, CGObjPC** ppRequester, CGObjPC** ppTarget) const
 {
     if (byKind == 1)
     {
-        *ppRequester = CGame::FindPCByJID(pJob->m_dwRequester);
-        *ppTarget = CGame::FindPCByJID(pJob->m_dwTarget);
+        *ppRequester = CGame::FindPCByJID(m_dwRequester);
+        *ppTarget = CGame::FindPCByJID(m_dwTarget);
     }
     else
     {
-        *ppRequester = (CGObjPC*)CGame::FindObjectByID(pJob->m_dwRequester);
-        *ppTarget = (CGObjPC*)CGame::FindObjectByID(pJob->m_dwTarget);
+        *ppRequester = (CGObjPC*)CGame::FindObjectByID(m_dwRequester);
+        *ppTarget = (CGObjPC*)CGame::FindObjectByID(m_dwTarget);
     }
 }
 
@@ -622,7 +619,7 @@ void CPartyManager::SendCreateFailed(trs_wait_response* pJob, WORD wError, BYTE 
 {
     CGObjPC* pRequester;
     CGObjPC* pTarget;
-    PartyJob_FindPlayers(pJob, byKind, &pRequester, &pTarget);
+    pJob->FindPlayers(byKind, &pRequester, &pTarget);
     SendInviteError(pRequester, wError, 0xB060);
     SendInviteError(pTarget, wError, 0xB067);
 }
@@ -632,7 +629,7 @@ void CPartyManager::SendJoinFailed(trs_wait_response* pJob, WORD wError, BYTE by
 {
     CGObjPC* pRequester;
     CGObjPC* pTarget;
-    PartyJob_FindPlayers(pJob, byKind, &pRequester, &pTarget);
+    pJob->FindPlayers(byKind, &pRequester, &pTarget);
     if (pRequester)
         pRequester->SendError(0xB062, wError);
     SendInviteError(pTarget, wError, 0xB067);
@@ -704,7 +701,7 @@ void CPartyManager::OnMatchingIDChanged(CMsg* pMsg)
         pPC->m_dwPartyMatchingID = dwMatchingID;
 }
 
-// sub_5BB670 (party in edi, reason pushed). eax: the leftover of CallMembersSlot419 (ignored).
+// sub_5BB670 (party in edi, reason pushed).
 void CParty::NotifyDismiss(WORD wReason)
 {
     CMsg* pMsg = GameMsg_Alloc(MSG_PARTY_UPDATE);
@@ -764,8 +761,6 @@ WORD CParty::AddMember(sPartyMember* pMember)
 }
 
 // sub_5BDBD0 (packet in eax, party in ebx): the JID, then the member info parts of its mask.
-// eax (the broadcast's result, or NULL without the member) is passed on by the caller and
-// ignored by the dispatcher.
 void CParty::UpdateMemberInfo(CMsg* pMsg)
 {
     DWORD dwJID;
@@ -863,8 +858,7 @@ void CPartyManager::OnChat(CMsg* pMsg)
 
 // sub_5BF150 (party ID in eax, manager in edx, player in ecx; CGame, the player's login): a
 // player still in the member list of the party gets it back (CGObjPC::SetParty, the party
-// info, its shares); otherwise 0x3864 {1, WORD 0x2C0B} to the player. eax: the last call's
-// result; the caller ignores it.
+// info, its shares); otherwise 0x3864 {1, WORD 0x2C0B} to the player.
 void CPartyManager::RejoinParty(DWORD dwPartyID, CGObjPC* pPC)
 {
     if (!dwPartyID)
@@ -1376,8 +1370,7 @@ BOOL CParty::ShareTrijobExp(CGObjPC* pPC, CGObjChar* pTarget)
 
 // sub_5BDC80. Only a party with type bit 1 (the items are shared) and an update with both
 // players, the RefObjID (+0x3C), the TypeID (+0x40) and the value (+0x44) set; the value goes as
-// a DWORD (3-3-5 except TypeID4 1), a WORD (other 3-3 items) or the BYTE 1. eax: the update or
-// the broadcast result; both callers ignore it.
+// a DWORD (3-3-5 except TypeID4 1), a WORD (other 3-3 items) or the BYTE 1.
 void CParty::NotifyPickedItem(STORAGE_UPDATE* pUpdate)
 {
     if (!(m_byType & 2) || !pUpdate->m_pPC || !pUpdate->m_pPC2 || !pUpdate->m_adwParam[1] ||
@@ -1412,7 +1405,7 @@ WORD CPartyManager::InviteToNewParty(CGObjPC* pInviter, CGObjPC* pTarget, BYTE b
 {
     if (pInviter->m_pParty || pTarget->m_pParty)
         BSAssertFail();
-    if (Trs_PostWaitResponse(2, byType, pTarget, GObj_Cast(pInviter)->m_dwGameID, 0, 0, 0, 0) != 1)
+    if (trs_wait_response::Post(2, byType, pTarget, GObj_Cast(pInviter)->m_dwGameID, 0, 0, 0, 0) != 1)
         return 2;
     BYTE* pState = GObj_Cast(pInviter)->m_pLifeState;
     pState[PC_STATE_PARTY] = (BYTE)(2 * (pState[PC_STATE_PARTY] == 4) + 1);
@@ -1425,7 +1418,7 @@ WORD CPartyManager::InviteToParty(CGObjPC* pInviter, CGObjPC* pTarget, BYTE byFl
 {
     if (pTarget->m_pParty)
         BSAssertFail();
-    if (Trs_PostWaitResponse(3, byFlags, pTarget, GObj_Cast(pInviter)->m_dwGameID,
+    if (trs_wait_response::Post(3, byFlags, pTarget, GObj_Cast(pInviter)->m_dwGameID,
                              pInviter->m_pParty->m_dwID, 0, 0, 0) != 1)
     {
         return 2;
@@ -1436,7 +1429,7 @@ WORD CPartyManager::InviteToParty(CGObjPC* pInviter, CGObjPC* pTarget, BYTE byFl
 
 // sub_5BE350. The object IDs of the question (+2C / +30) find the players; the target's party
 // state byte must still be 1. Query type 2 (a new party) takes any answer but 0, type 3 (join)
-// only 1. The binary leaves the result of the last call in eax; the only caller ignores it.
+// only 1.
 void CPartyManager::OnWaitResponse(trs_wait_response* pJob, BYTE byAnswer)
 {
     CGObjPC* pRequester = (CGObjPC*)CGame::FindObjectByID(pJob->m_dwRequester);
@@ -1489,7 +1482,7 @@ int CPartyManager::SendLeaveRequest(CParty* pParty, DWORD dwJID, BYTE byReason)
 // record the player entered last (sub_449160, column 2), which becomes the active one and is
 // backed up (0x200); modes 2 / 4 go to the shard manager (SendLeaveRequest). Then the JID
 // leaves the shares and an online player gets slot 10 of his game world (kind 1). A NULL party
-// is asserted. eax: a leftover (the callers ignore it).
+// is asserted.
 void CPartyManager::RemoveMember(DWORD dwJID, CParty* pParty, BYTE byMode)
 {
     if (!pParty)
@@ -1706,12 +1699,11 @@ BOOL CGObjPC::RequestGuildRecall()
     GOBJ_PLACE& place = GetPlace();
     pMsg->WriteBytes(&place.wRegionID, 2);
     pMsg->WriteBytes(&place.pos, 12);
-    const BYTE* pItem = GameReferenceData_FindObjByCodeName(GetSingleton_CGameReferenceData(),
-                                                            std::string("ITEM_ETC_GUILD_RECALL"));
+    const BYTE* pItem = GetSingleton_CGameReferenceData()->FindObjByCodeName(std::string("ITEM_ETC_GUILD_RECALL"));
     if (!pItem)
     {
-        // BUG(GS-2250): pMsg is neither sent nor released.
         BSAssertFail();
+        g_pBSNet->ReleaseMsg(pMsg);
         return FALSE;
     }
     DWORD dwSeconds = (DWORD)(static_cast<const RefObjItem*>((const RefObjCommonRow*)pItem)
@@ -1740,14 +1732,15 @@ BOOL CGObjPC::RequestUserRecall(DWORD dwJID)
     CGameWorld* pWorld = GetSingleton_CGameWorldMgr()->FindWorld((WORD)dwWorld);
     if (!pWorld)
     {
-        // BUG(GS-3333): pMsg is neither sent nor released (also below without a start position).
         BSAssertFail();
+        g_pBSNet->ReleaseMsg(pMsg);
         return FALSE;
     }
     std::vector<RefInstanceWorldStartPosData*> vecStartPos(pWorld->m_vecStartPos);
     if (vecStartPos.empty())
     {
         BSAssertFail();
+        g_pBSNet->ReleaseMsg(pMsg);
         return FALSE;
     }
     DWORD dwIndex = (DWORD)rand() % (DWORD)vecStartPos.size();
@@ -1997,8 +1990,8 @@ int CParty::RemoveMember(DWORD dwJID, BYTE byReason)
         BroadcastToLocalMember(pMsg, 0);
         CallMembersSlot419(9, m_dwMasterJID);
     }
-    // BUG(GS-2511): with the last member gone the average divides by the empty list's size.
-    CountMembers();
+    if (!m_listMember.empty())
+        CountMembers();
     return 1;
 }
 

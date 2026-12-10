@@ -28,6 +28,7 @@ struct AI_SPAWN_ENTRY
     WORD            wFixedDamage;           // +1C the damage a skill does to the monster
     WORD            w1E;                    // +1E
     DWORD           dw20;                   // +20 1: no notice and no slot 398 (sub_615A60)
+    BOOL InitSnowman(float fWeight);  // 0x615B20
 };
 
 C_ASSERT(FIELD_OFFSET(AI_SPAWN_ENTRY, wFixedDamage) == 0x1C);
@@ -62,7 +63,7 @@ public:
     // RefObjID, 0 without one (ax; the upper half of eax is the entry pointer's or 0).
     WORD GetFixedDamage(DWORD dwRefObjID);
 
-    // sub_6157E0 (in eax; InitializeGame, which ignores eax): the table is emptied (the entries
+    // sub_6157E0 (in eax; InitializeGame): the table is emptied (the entries
     // are not freed); with WINTER_EVENT_2009 on the snowman entry (weight 50) is added, else
     // "Failed to InsertNewSpawnData(). Winter event 2009" (asserted, 0).
     void Initialize();
@@ -80,11 +81,6 @@ public:
 
 C_ASSERT(sizeof(CManager_D6A9B4) == 0x10);
 
-// sub_615B20 (entry in edi, weight pushed; sub_615910): the entry of the monster
-// MOB_EV_WINTER_SNOWMAN: weight, 20000, flags 1, kind 1, fixed damage 1, +20 1; TRUE, or the
-// assert's result without the monster.
-BOOL AISpawnEntry_InitSnowman(AI_SPAWN_ENTRY* pEntry, float fWeight);
-
 // Manager_D6A9B0.h: the manager 0xD6A9B0 (g_pManager_D6A9B0, GameExtern.h; the object 0xD155E8):
 // a std::map whose keys go to every player that enters the world. Its name is not known; the
 // constructor / destructor bodies are the map's (sub_614B50 / sub_614E60 through the exit thunk
@@ -94,13 +90,12 @@ class CManager_D6A9B0
 {
 public:
     // sub_6149E0 (__stdcall; CGObjPC::PrepareEnterWorld): the count of the entries with a value
-    // (BYTE, asserted above 255), then the key of each into g_PCDataStream. The caller ignores
-    // eax.
+    // (BYTE, asserted above 255), then the key of each into g_PCDataStream.
     void WriteToPCDataStream();
     // sub_614900 (map in eax, key and value pushed; CGame::OnUnhandledMsg 0x34BA): a new key is
     // inserted with the value, a known key takes a different value; either change goes to every
     // game world as 0x34BA {key, BYTE value} (the game world manager asserted). Nothing for an
-    // unchanged value. The caller ignores eax.
+    // unchanged value.
     void OnMsg34BA(DWORD dwKey, BYTE byValue);
     // sub_614800 (the dynamic initializer of the static object 0xD155E8): asserted when the
     // singleton is set already; 0xD6A9B0 = this, then the map (sub_614B50).
@@ -281,7 +276,7 @@ public:
     WORD PayAndUpdateStock(STORAGE_UPDATE* pUpdate, CGObjPC* pPC, CGPackageItem* pPackageItem); // 0x6186D0
     // sub_618930 (price in eax; player, update, reason pushed): every currency of the price is
     // paid (gold through slot 91 with the reason, tokens, silk) and recorded in the update's
-    // price list (STORAGE_UPDATE_LIST, the RefPrice layout). eax: leftovers (void here).
+    // price list (STORAGE_UPDATE_LIST, the RefPrice layout).
     static void PayPrice(const RefPrice* pPrice, CGObjPC* pPC, STORAGE_UPDATE* pUpdate,
                          int nReason);                                      // 0x618930
     // sub_618FE0 (__stdcall shop, player, storage, first slot, update): CheckBuy, then a copy

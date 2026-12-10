@@ -198,6 +198,11 @@ BOOL SingleInstance_Exists(const char* pszName)
 
 DWORD FindOtherProcessByExeName(const char* pszExeName)
 {
+    // The whole exe name "<name>.exe", in any case (the original took any exe name that starts
+    // with pszExeName).
+    char szWanted[MAX_PATH];
+    if (FAILED(StringCchPrintfA(szWanted, MAX_PATH, "%s.exe", pszExeName)))
+        return 0;
     HANDLE hSnapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     PROCESSENTRY32 pe;
     pe.dwSize = sizeof(pe);
@@ -207,7 +212,7 @@ DWORD FindOtherProcessByExeName(const char* pszExeName)
     for (;;)
     {
         if (GetCurrentProcessId() != pe.th32ProcessID && pe.th32ProcessID
-            && strstr(pe.szExeFile, pszExeName) == pe.szExeFile)
+            && !lstrcmpiA(pe.szExeFile, szWanted))
         {
             dwProcessID = pe.th32ProcessID;
             break;
@@ -264,13 +269,6 @@ BOOL ServerProcess_SendFileTo_Impl(const char* pszFile, DWORD dwSessionID, DWORD
     return g_FileTransMgr.m_pEngine->SendFile(dwSessionID, strFile, dwOffset, -1);
 }
 
-// The std::string handed to the log as variadic argument (FWAPP-012).
-struct STRING_BYTES
-{
-    BYTE ab[sizeof(std::string)];
-};
-
-// BUG(FWAPP-012): the error log passes the std::string object itself for "%s".
 int ServerProcess_SendFileTo(const char* pszSubDir, const char* pszName, DWORD dwSessionID,
                              const char* pszPath, DWORD dwOffset)
 {
@@ -300,9 +298,7 @@ int ServerProcess_SendFileTo(const char* pszSubDir, const char* pszName, DWORD d
 
     if (ServerProcess_SendFileTo_Impl(strFile.c_str(), dwSessionID, dwOffset))
         return TRUE;
-    STRING_BYTES raw;
-    memcpy(&raw, &strFile, sizeof(raw));
-    LogPrintf(0x2000000, "error : SendFileTo : %s", raw);
+    LogPrintf(0x2000000, "error : SendFileTo : %s", strFile.c_str());
     return FALSE;
 }
 
@@ -635,9 +631,9 @@ int CServerApp::RunWindowMode()
     g_pServerFrameWindow = pFrame;
     if (!pFrame->CreateFrame())
     {
-        // BUG(FWAPP-010): g_pServerFrameWindow keeps pointing to the deleted window.
         if (g_pServerFrameWindow)
             delete g_pServerFrameWindow;
+        g_pServerFrameWindow = NULL;
         g_pServerApp->Shutdown();
         return -1;
     }
@@ -735,6 +731,7 @@ int CServerApp::RunConsoleMode()
     HWND hConsole = GetConsoleWindow();
     g_hServerConsole = GetStdHandle(STD_OUTPUT_HANDLE);
     g_hServerIOCP = CreateIoCompletionPort(INVALID_HANDLE_VALUE, NULL, 0, 0);
+    g_ServerGlobals.bIOCPMode = TRUE;       // ServerApp_PostQuit posts to the port
     SetConsoleCtrlHandler(ConsoleCtrlHandler, TRUE);
     SetWindowTextA(hConsole, g_ServerGlobals.szServiceName);
     SetForegroundWindow(hConsole);
@@ -775,10 +772,6 @@ static int StartupError(HANDLE* phSemaphore, const char* pszBoxFormat, const cha
     return -1;
 }
 
-// BUG(FWAPP-013): the service name is copied with a limit of 256 characters into its 64 byte
-// field.
-// BUG(FWAPP-014): a second instance writes its startup error file before the module directory
-// is known, i.e. to "\StartupError_<module>.txt" on the current drive.
 int CServerApp::Startup(HINSTANCE hInstance, const char* pszCmdLine)
 {
     srand(GetTickCount());
@@ -802,7 +795,7 @@ int CServerApp::Startup(HINSTANCE hInstance, const char* pszCmdLine)
     strSemaphore.append(SERVER_MODULE_NAME);
     HANDLE hSemaphore = SingleInstance_CreateSemaphore(strSemaphore.c_str());
 #else
-    if (StringCchCopyA(g_ServerGlobals.szServiceName, 256, SERVER_MODULE_NAME)
+    if (StringCchCopyA(g_ServerGlobals.szServiceName, 64, SERVER_MODULE_NAME)
         || StringCchCopyA(g_ServerGlobals.szCommandLine, MAX_PATH, pszCmdLine))
     {
         BSAssertFail();
@@ -811,11 +804,6 @@ int CServerApp::Startup(HINSTANCE hInstance, const char* pszCmdLine)
 
     HANDLE hSemaphore = SingleInstance_CreateSemaphore();
 #endif
-    if (!hSemaphore)
-    {
-        return StartupError(&hSemaphore, "cannot create semaphore : module already executing",
-                            "cannot create semaphore : module already executing");
-    }
 
     char szPath[MAX_PATH];
     char szDrive[MAX_PATH];
@@ -830,6 +818,12 @@ int CServerApp::Startup(HINSTANCE hInstance, const char* pszCmdLine)
         BSAssertFail();
         SingleInstance_Close(&hSemaphore);
         return -1;
+    }
+    // Checked after the module directory is known: the error file goes next to the exe.
+    if (!hSemaphore)
+    {
+        return StartupError(&hSemaphore, "cannot create semaphore : module already executing",
+                            "cannot create semaphore : module already executing");
     }
 
     g_ServerGlobals.dwDebugOptionDebuggerPresent = 0x112;

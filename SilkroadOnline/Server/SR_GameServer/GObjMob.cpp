@@ -38,6 +38,7 @@
 #include <string.h>
 #include "SR_GameServer/GItemEquip.h"
 #include "SR_GameServer/EventArg.h"
+#include "SR_GameServer/Region.h"                 // CRegion::m_pRef
 
 // The source file the CLAMP line of slot 362 names.
 static const char s_szGObjMobFile[] =
@@ -283,7 +284,7 @@ int CGObjMob::CreateInventory(DWORD dwArg1)
     CDBRecordList listItems;
     const RefObjChar* pRefObj = (const RefObjChar*)m_pRecord->m_pRefObj;
     CDBTable* pTable = GetSingleton_CShardDB()->GetTable(4);
-    CGameReferenceData* pRefData = GetSingleton_CGameReferenceData();
+    CReferenceData* pRefData = GetSingleton_CGameReferenceData();
     CRefDropData::GenerateMonsterDrops(pRefObj,
                                        &reinterpret_cast<CReferenceData*>(pRefData)->m_MagicOpt,
                                        pTable, byRarity, &listItems, fRatio);
@@ -375,8 +376,8 @@ BOOL CGObjMob::ActivateAI(DWORD dwArg1)
 
 void CGObjMob::SetRegion(void* pRegion)
 {
-    m_pRegion = pRegion;
-    if (pRegion && *(*(BYTE**)((BYTE*)pRegion + 0x10) + 2))
+    m_pRegion = static_cast<CRegion*>(pRegion);
+    if (m_pRegion && m_pRegion->m_pRef->IsBattleField)
         return;
     SetLifeState(3, 0xFF, 0.0f);
 }
@@ -546,7 +547,7 @@ int CGObjMob::DropItems(CGObjChar* pChar)
     {
         CGameWorldMgr* pWorldMgr = GetSingleton_CGameWorldMgr();
         GOBJ_POSITION pos;
-        if (!pWorldMgr->Sub5F9910(GetWorldID(&pos)->wGameWorldID) &&
+        if (!pWorldMgr->IsUniqueSpawnMsgControlled(GetWorldID(&pos)->wGameWorldID) &&
             pChar->IsGM() != 1)
         {
             CMsg* pMsg = g_pBSNet->AllocMsg(FALSE);

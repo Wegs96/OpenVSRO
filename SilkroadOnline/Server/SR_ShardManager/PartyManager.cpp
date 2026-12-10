@@ -248,9 +248,7 @@ void CPartyManager::SendToShardAndFree(CMsg* pMsg, DWORD dwParam)
 {
     if (!g_pMainProcess)
         BSAssertFail();
-    g_pMainProcess->BroadcastToGameServers(pMsg, dwParam);
-    // BUG(SM-405): the broadcast already released the message.
-    g_pNetEngine->ReleaseMsg(pMsg);
+    g_pMainProcess->BroadcastToGameServers(pMsg, dwParam);     // releases the message
 }
 
 void CPartyManager::SendPartyInfo(CMsg* pMsg, CParty* pParty)
@@ -752,8 +750,9 @@ void CPartyManager::OnPartyMatchJoinAnswer(trs_party_job* pJob, BYTE byAnswer)
     }
     if (!pMaster)
     {
-        // BUG(SM-243): with both users gone the requester (NULL) is dereferenced.
-        SendMatchJoinResult(pUser->GetSessionID(), pUser->GetJID(), 2, PARTY_ERR_NO_USER);
+        // With both users gone there is nobody to tell (the original reads the NULL requester).
+        if (pUser)
+            SendMatchJoinResult(pUser->GetSessionID(), pUser->GetJID(), 2, PARTY_ERR_NO_USER);
         return;
     }
 
@@ -921,8 +920,14 @@ void CPartyManager::OnRegisterPartyMatch(CMsg* pMsg)
     DWORD dwPartyID = pUser->GetPartyMemberInfo().m_dwPartyID;
     if (dwPartyID)
     {
-        // BUG(SM-270): a party ID without party (FindParty NULL) is dereferenced.
-        if (FindParty(dwPartyID)->m_byType != settings.m_byPartyType)
+        // A party ID without party answers 0x2C0D (the original reads through NULL).
+        CParty* pParty = FindParty(dwPartyID);
+        if (!pParty)
+        {
+            SendMatchError(pMsg, pReply, dwSessionID, PARTY_ERR_NO_PARTY);
+            return;
+        }
+        if (pParty->m_byType != settings.m_byPartyType)
         {
             SendMatchError(pMsg, pReply, dwSessionID, PARTY_ERR_MATCH_TYPE);
             return;
@@ -1023,8 +1028,13 @@ void CPartyManager::OnPartyMatchList(CMsg* pMsg)
     DWORD dwEntryID = pUser->GetMatchEntryID();
     if (!dwEntryID && pUser->GetPartyMemberInfo().m_dwPartyID)
     {
-        // BUG(SM-270): a party ID without party (FindParty NULL) is dereferenced.
+        // A party ID without party answers 0x2C0D (the original reads through NULL).
         CParty* pParty = FindParty(pUser->GetPartyMemberInfo().m_dwPartyID);
+        if (!pParty)
+        {
+            SendMatchError(pMsg, pReply, dwSessionID, PARTY_ERR_NO_PARTY);
+            return;
+        }
         CUser* pMaster = GetSingleton_CClientManager()->FindUserByJID(pParty->m_dwMasterJID);
         if (!pMaster)
             BSAssertFail();
@@ -1208,8 +1218,9 @@ void CPartyManager::RebuildMatchListCache()
     PartyMatchMap::iterator it = m_mapMatchEntry.begin();
     while (it != m_mapMatchEntry.end())
     {
-        // BUG(SM-272): when every entry so far failed, the empty page is dropped without release.
-        if (!byCount)
+        // A page is allocated only when none is open (the original allocates one whenever the
+        // page is empty and drops the empty page of a failed entry without release).
+        if (!pPage)
         {
             pPage = g_pNetEngine->AllocMsg(FALSE);
             if (!pPage)
@@ -1237,6 +1248,7 @@ void CPartyManager::RebuildMatchListCache()
         {
             pPage->SetOpcode(byCount);
             m_vecMatchListCache.push_back(pPage);
+            pPage = NULL;
             byCount = 0;
         }
     }

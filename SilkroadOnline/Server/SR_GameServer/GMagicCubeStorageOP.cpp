@@ -11,8 +11,7 @@ C_ASSERT(FIELD_OFFSET(CGMagicCubeStorageOP, m_bInUse) == 0x08);
 // CGMagicCubeStorageOP::vf44 (0x4BC090).
 GSTORAGEOP_IMPLEMENT_POOL(CGMagicCubeStorageOP)
 
-// MaxStack of the reference item of the record (asserts that it is resolved).
-static int MagicCube_GetMaxStack(CInstanceItem* pRecord)
+int CGMagicCubeStorageOP::GetMaxStack(CInstanceItem* pRecord)
 {
     if (!pRecord->m_pRefObj)
         BSAssertFail();
@@ -28,9 +27,10 @@ CGItem* CGMagicCubeStorageOP::PopItemByUpdate(CGStorage* pStorage, int nSlot)
     int nLast = GetLatestAvailableSlot(pStorage);
     if (nLast == 0xFF)
         return NULL;
-    // BUG(GS-552): an empty cube gives slot 0, and the record of its NULL item is read.
     CGItem* pItem = GetItem(pStorage, nLast);
-    int nRoom = MagicCube_GetMaxStack(pItem->GetRecord()) - pItem->GetRecord()->Data;
+    if (!pItem)                                 // an empty cube gives slot 0
+        return NULL;
+    int nRoom = GetMaxStack(pItem->GetRecord()) - pItem->GetRecord()->Data;
     STORAGE_UPDATE update;
     update.m_byOperation = pUpdate->m_byOperation;
     update.m_pPC = pUpdate->m_pPC;
@@ -56,7 +56,7 @@ int CGMagicCubeStorageOP::CountItemsHasSameRefObj(CGStorage* pStorage, BOOL bInD
     if (nFirst > nCount)
         return 0;
     int nSum = 0;
-    std::vector<CGItem*>& vecSlots = GStorage_GetSlots(pStorage);
+    std::vector<CGItem*>& vecSlots = pStorage->GetSlots();
     for (int i = nFirst; i < nCount; ++i)
     {
         CGItem* pItem = vecSlots.at(i);
@@ -88,7 +88,7 @@ BOOL CGMagicCubeStorageOP::PushItem(CGStorage* pStorage, DWORD dwArg1, DWORD dwA
     {
         CInstanceItem* pRecord = pLast->GetRecord();
         int nData = pRecord->Data;
-        if (nData == MagicCube_GetMaxStack(pRecord))
+        if (nData == GetMaxStack(pRecord))
         {
             ++bySlot;
             nSlot = bySlot;
@@ -121,7 +121,7 @@ BOOL CGMagicCubeStorageOP::PushItem(CGStorage* pStorage, DWORD dwArg1, DWORD dwA
 BOOL CGMagicCubeStorageOP::CanPushItem(CGStorage* pStorage, DWORD dwArg)
 {
     CGItem* pItem = (CGItem*)dwArg;
-    int nMaxStack = MagicCube_GetMaxStack(pItem->GetRecord());
+    int nMaxStack = GetMaxStack(pItem->GetRecord());
     DWORD dwRoom = FindTotalEmptySlot(pStorage, 0) * nMaxStack;
     CGItem* pLast = GetItem(pStorage, GetLatestAvailableSlot(pStorage));
     if (pLast && (DWORD)pLast->GetRecord()->Data < (DWORD)nMaxStack)
@@ -136,7 +136,7 @@ BYTE CGMagicCubeStorageOP::GetLatestAvailableSlot(CGStorage* pStorage)
     int nCount = pStorage->m_nSize;
     if (nCount < 0)
         return 0xFF;
-    std::vector<CGItem*>& vecSlots = GStorage_GetSlots(pStorage);
+    std::vector<CGItem*>& vecSlots = pStorage->GetSlots();
     int nSlot = 0;
     while (nSlot < nCount && vecSlots.at(nSlot))
         ++nSlot;

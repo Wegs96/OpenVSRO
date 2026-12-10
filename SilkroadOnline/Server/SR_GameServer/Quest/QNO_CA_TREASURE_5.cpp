@@ -7,7 +7,7 @@
 
 #include "BSLib/BSDebug.h"
 #include "SR_GameServer/EventHandlers.h"           // CEventHandlers::AddHandler
-#include "SR_GameServer/GameExtern.h"              // GameReferenceData_FindObjByCodeName
+#include "SR_GameServer/GameExtern.h"              // CReferenceData::FindObjByCodeName
 #include "SR_GameServer/GameServerExtern.h"        // GetSingleton_CGameReferenceData
 #include "SR_GameServer/GObj.h"
 #include "SR_GameServer/QuestGameServer.h"
@@ -183,9 +183,8 @@ int CQNO_CA_TREASURE_5::OnEvent01(IGObj* pNPC, int /*nEvent*/, int nKind, IGObj*
         sBasicQuestData* pPayData = (sBasicQuestData*)(DWORD_PTR)pPlayer->GetQuestData(m_dwID);
         if (!pPayData)
         {
-            // BUG(GS-2464): the code name is formatted with %d (as GS-2463).
             g_pEventGameServer->Log(0x2000000,
-                                    "fail pay quest. because don`t have QuestData : %d[%d] - >%s",
+                                    "fail pay quest. because don`t have QuestData : %s[%d] - >%s",
                                     m_strCodeName.c_str(), m_dwID, pPlayer->GetCharName());
             break;
         }
@@ -308,17 +307,17 @@ int CQNO_CA_TREASURE_5::CheckRaise(DWORD dwPlayer, DWORD dwItem)
         pPlayer->SendQuestEventMessage((DWORD)(DWORD_PTR)"SN_TALK_QNO_CA_TREASURE_5_17", 1, 0);
         return 0;
     }
-    const BYTE* pRefMob = GameReferenceData_FindObjByCodeName(GetSingleton_CGameReferenceData(),
-                                                              std::string(s_pszTreasure5Mob));
+    const BYTE* pRefMob = GetSingleton_CGameReferenceData()->FindObjByCodeName(std::string(s_pszTreasure5Mob));
     if (!pRefMob)
         return 0;
     DWORD dwAI = g_pEventGameServer->GetAIOfCodeName(std::string(s_pszTreasure5Mob), 0);
     IGObj* pMob = (IGObj*)(DWORD_PTR)g_pEventGameServer->SpawnMonster(
         (const DWORD*)&m_570, 1, *(const DWORD*)(pRefMob + 0x08), dwAI, placeSpot,
         (WORD)(int)fAngle, fRadius, NULL, 0);
+    if (!pMob)                                  // a failed spawn gets no timer
+        return 1;
     QNO_CA_TREASURE_5::OnTimer* pTimer = new QNO_CA_TREASURE_5::OnTimer;
     pTimer->SetTimer(300000, 0);
-    // BUG(GS-3912): the spawn result is not tested: a failed spawn dereferences NULL.
     pMob->GetEventHandlers()->AddHandler(1, 20, pTimer, NULL);
     return 1;
 }

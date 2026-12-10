@@ -1,4 +1,4 @@
-#include "SR_GameServer/TJ_CompositeItemKeeperForPet.h"
+#include "SR_GameServer/GObjCOS_Pet.h"
 
 #include <string.h>
 
@@ -23,7 +23,6 @@
 #include "SR_GameServer/GameWorldExtern.h"
 #include "SR_GameServer/Transaction.h"
 
-#include "SR_GameServer/GObjCOS_Pet.h"
 #include <map>
 #include <strsafe.h>
 #include "BSNet/NetEngineLog.h"
@@ -192,7 +191,7 @@ const __int64 STORAGE_REQUEST_GOLD_LIMIT_SMALL = 100000000;
 const __int64 STORAGE_REQUEST_GOLD_LIMIT = 1000000000;
 
 // RefPrice::SetCost (0x49F5B0, ServerCommon/RefDataShop.cpp) inlined on the price block +0x88 of
-// the update (StorageUpdate_GetPrice; the currency is a constant, so its two range asserts are
+// the update (STORAGE_UPDATE::GetPrice; the currency is a constant, so its two range asserts are
 // gone): a second silk price is asserted and nothing is set.
 void StorageRequest_SetCost(STORAGE_UPDATE* pUpdate, int nCurrency, __int64 nCost)
 {
@@ -471,7 +470,7 @@ void CGObjCOS_Pet::StorageOperation(DWORD dwArg1)
 {
     CMsg* pMsg = (CMsg*)dwArg1;
     STORAGE_UPDATE update;
-    Msg_ReadStorageUpdate(pMsg, &update);
+    update.Read(pMsg);
     CGObjChar* pOwner = m_pOwner;
     update.m_pPC = (CGObjPC*)pOwner;
     update.m_pPC2 = (CGObjPC*)this;
@@ -524,7 +523,7 @@ void CGObjCOS_Pet::StorageOperation(DWORD dwArg1)
             }
             else
             {
-                wResult = InventoryOp_PickItem(pItem, update.m_pPC2, &update);
+                wResult = update.m_pPC2->PickItemIntoInventory(pItem, &update);
                 if (wResult == 1)
                 {
                     if (!bGold && static_cast<CGObjPC*>(m_pOwner)->GetParty())
@@ -550,7 +549,7 @@ void CGObjCOS_Pet::StorageOperation(DWORD dwArg1)
                     *pTurn << byAngle;
                     SendToRegion(this, pTurn);
 
-                    wResult = StorageUpdate_Post(&update);
+                    wResult = update.Post();
                     if (wResult == 1)
                         return;
                 }
@@ -802,8 +801,8 @@ BOOL CGObjCOS_GoldPet::Initialize(DWORD dwWorldLayer, DWORD dwGameID, CInstanceO
 void CGObjCOS_GoldPet::PostInitialize()
 {
     CGObjChar::PostInitialize();
-    CGameReferenceData* pRefData = GetSingleton_CGameReferenceData();
-    m_pLevelData = GameReferenceData_GetLevelData(pRefData, GetLevel());
+    CReferenceData* pRefData = GetSingleton_CGameReferenceData();
+    m_pLevelData = pRefData->GetLevelData(GetLevel());
     if (!m_pLevelData)
         BSAssertFail();
     if (COS_GetHGPPercent((WORD)((CInstanceCOS*)m_pRecord)->HGP) < 30.0)
@@ -814,7 +813,7 @@ void CGObjCOS_GoldPet::ApplyHungerPenalty()
 {
     static const int s_anParam[] = { 13, 14, 15, 16, 5, 6, 11, 9 };
     for (int i = 0; i < (int)(sizeof(s_anParam) / sizeof(s_anParam[0])); ++i)
-        ParamKeeper_SetEntry(s_anParam[i], &m_Param, 3, NULL, 50.0f);
+        m_Param.Set(s_anParam[i], 3, 0, 50.0f);
     m_Param.Update();
 }
 
@@ -911,8 +910,7 @@ void CGObjCOS_GoldPet::LevelUp(BYTE byOldLevel, BYTE byNewLevel)
     {
         if (pNewRef->DescStrID128.size())
         {
-            pNewRef = (const RefObjCommon*)GameReferenceData_FindObjByCodeName(
-                GetSingleton_CGameReferenceData(), pNewRef->DescStrID128);
+            pNewRef = (const RefObjCommon*)GetSingleton_CGameReferenceData()->FindObjByCodeName(pNewRef->DescStrID128);
         }
     }
     while (--nSteps);
@@ -925,7 +923,7 @@ void CGObjCOS_GoldPet::LevelUp(BYTE byOldLevel, BYTE byNewLevel)
                   byNewLevel);
         return;
     }
-    m_pLevelData = GameReferenceData_GetLevelData(GetSingleton_CGameReferenceData(), byNewLevel);
+    m_pLevelData = GetSingleton_CGameReferenceData()->GetLevelData(byNewLevel);
     CMsg* pMsg = GameMsg_Alloc(0x3054);
     *pMsg << m_dwGameID;
     SendToRegion(this, pMsg);
@@ -1003,13 +1001,11 @@ BOOL CGObjCOS_GoldPet::OffsetExpPoint(int nArg1, DWORD dwValue, int nArg3, int n
                     ++nLevel;
                     if (pRef->DescStrID128.size())
                     {
-                        pRef = (const RefObjChar*)GameReferenceData_FindObjByCodeName(
-                            GetSingleton_CGameReferenceData(), pRef->DescStrID128);
+                        pRef = (const RefObjChar*)GetSingleton_CGameReferenceData()->FindObjByCodeName(pRef->DescStrID128);
                     }
                     if (!pRef)
                         break;
-                    pLevelData = GameReferenceData_GetLevelData(GetSingleton_CGameReferenceData(),
-                                                                pRef->Lvl);
+                    pLevelData = GetSingleton_CGameReferenceData()->GetLevelData(pRef->Lvl);
                 }
             }
             if (nNew < 0)
@@ -1279,11 +1275,11 @@ void CGObjCOS_SilkPet::OnTick30s()
     Despawn();
 }
 
-void Msg_ReadStorageUpdate(CMsg* pMsg, STORAGE_UPDATE* pUpdate)
+void STORAGE_UPDATE::Read(CMsg* pMsg)
 {
-    *pMsg >> pUpdate->m_byOperation;
+    *pMsg >> m_byOperation;
 
-    BYTE byOperation = pUpdate->m_byOperation;
+    BYTE byOperation = m_byOperation;
     if (byOperation >= STORAGE_REQUEST_OPERATION_COUNT)
     {
         BSAssertFail();                                 // default case
@@ -1295,34 +1291,34 @@ void Msg_ReadStorageUpdate(CMsg* pMsg, STORAGE_UPDATE* pUpdate)
         {
             switch (*pField)
             {
-            case SRF_BY02:  *pMsg >> pUpdate->m_by02; break;
-            case SRF_BY03:  *pMsg >> pUpdate->m_bySrcSlot; break;
-            case SRF_BY04:  *pMsg >> pUpdate->m_bySlot; break;
-            case SRF_W06:   *pMsg >> pUpdate->m_wCount; break;
-            case SRF_DW0C:  *pMsg >> pUpdate->m_dw0C; break;
-            case SRF_DW30:  *pMsg >> pUpdate->m_dw30; break;
-            case SRF_DW34:  *pMsg >> pUpdate->m_dwOwnerID; break;
-            case SRF_DW44:  *pMsg >> pUpdate->m_adwParam[3]; break;
-            case SRF_DW118: *pMsg >> pUpdate->m_dw118; break;
+            case SRF_BY02:  *pMsg >> m_by02; break;
+            case SRF_BY03:  *pMsg >> m_bySrcSlot; break;
+            case SRF_BY04:  *pMsg >> m_bySlot; break;
+            case SRF_W06:   *pMsg >> m_wCount; break;
+            case SRF_DW0C:  *pMsg >> m_dw0C; break;
+            case SRF_DW30:  *pMsg >> m_dw30; break;
+            case SRF_DW34:  *pMsg >> m_dwOwnerID; break;
+            case SRF_DW44:  *pMsg >> m_adwParam[3]; break;
+            case SRF_DW118: *pMsg >> m_dw118; break;
             case SRF_GOLD:
                 {
                     __int64 nGold;
                     *pMsg >> nGold;                     // CMsg_ReadQword_Either
-                    StorageRequest_SetCost(pUpdate, 0, nGold);
+                    StorageRequest_SetCost(this, 0, nGold);
                 }
                 break;
             case SRF_SHOP:
                 {
                     __int64 nPrice;
-                    *pMsg >> pUpdate->m_w12;
-                    *pMsg >> pUpdate->m_by14;
-                    *pMsg >> pUpdate->m_by02;
-                    *pMsg >> pUpdate->m_bySrcSlot;
-                    *pMsg >> pUpdate->m_str11C;
-                    *pMsg >> pUpdate->m_wCount;
+                    *pMsg >> m_w12;
+                    *pMsg >> m_by14;
+                    *pMsg >> m_by02;
+                    *pMsg >> m_bySrcSlot;
+                    *pMsg >> m_str11C;
+                    *pMsg >> m_wCount;
                     *pMsg >> nPrice;                    // CMsg_ReadQword_Either
-                    *pMsg >> pUpdate->m_dw0C;
-                    StorageRequest_SetCost(pUpdate, 4, nPrice);
+                    *pMsg >> m_dw0C;
+                    StorageRequest_SetCost(this, 4, nPrice);
                 }
                 break;
             default:
@@ -1335,12 +1331,12 @@ void Msg_ReadStorageUpdate(CMsg* pMsg, STORAGE_UPDATE* pUpdate)
     // Every operation (the asserted ones too): the gold amount (+0x90) clamped and set again.
     __int64 nLimit = (byOperation == 0x0A || byOperation == 0x18)
                    ? STORAGE_REQUEST_GOLD_LIMIT_SMALL : STORAGE_REQUEST_GOLD_LIMIT;
-    __int64 nGold = pUpdate->m_List.anValue[0];
+    __int64 nGold = m_List.anValue[0];
     if (nGold < 0)
         nGold = 0;
     else if (nGold >= nLimit)
         nGold = nLimit;
-    StorageRequest_SetCost(pUpdate, 0, nGold);
+    StorageRequest_SetCost(this, 0, nGold);
 }
 
 BS_IMPLEMENT_RUNTIME_CLASS(CGObjCOS_Summoned, NULL, NULL, &CGObjCOS::classCGObjCOS)

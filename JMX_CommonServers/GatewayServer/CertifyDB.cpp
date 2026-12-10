@@ -32,6 +32,21 @@ static std::string CertifyUserKeySql()
     return strSql;
 }
 
+// The account ID and the typed password of a "#$" account go into the SQL text with their
+// quotes doubled (the original puts the ID in as it is; the quotes the login handler replaces
+// with spaces can still follow a lead byte).
+static std::string EscapeSqlQuotes(const std::string& str)
+{
+    std::string strOut;
+    for (std::string::size_type i = 0; i < str.size(); ++i)
+    {
+        if (str[i] == '\'')
+            strOut += '\'';
+        strOut += str[i];
+    }
+    return strOut;
+}
+
 // Result rows of the certification procedures.
 #pragma pack(push, 1)
 
@@ -104,7 +119,8 @@ static int CertifyWithRow7(int nSession, sCertifyParam* pParam, const char* pszF
     InitQuery(&query, g_pGatewayDBSession, &row, sizeof(row), nSession);
     CMD5 md5;
     md5.Compute(pParam->str24.c_str());
-    if (query.ExecuteFormat(pszFormat, pParam->strID.c_str(), md5.GetHexDigest()) < 0)
+    if (query.ExecuteFormat(pszFormat, EscapeSqlQuotes(pParam->strID).c_str(),
+                            md5.GetHexDigest()) < 0)
         return CERTIFY_RESULT_ERROR;
     if (row.byResult == 0)
     {
@@ -127,8 +143,8 @@ static int CertifyWithRow15(int nSession, sCertifyParam* pParam)
     InitQuery(&query, g_pGatewayDBSession, &row, sizeof(row), nSession);
     CMD5 md5;
     md5.Compute(pParam->str24.c_str());
-    if (query.ExecuteFormat("exec _CertifyTB_User '%s','%s'", pParam->strID.c_str(),
-                            md5.GetHexDigest()) < 0)
+    if (query.ExecuteFormat("exec _CertifyTB_User '%s','%s'",
+                            EscapeSqlQuotes(pParam->strID).c_str(), md5.GetHexDigest()) < 0)
     {
         return CERTIFY_RESULT_ERROR;
     }
@@ -183,7 +199,7 @@ int __cdecl Certify_CertifyUserWithKey(int nSession, sCertifyParam* pParam)
     InitQuery(&query, g_pAccountDBSession, &row, sizeof(row), nSession);
     CMD5 md5;
     md5.Compute(pParam->str24.c_str());
-    if (query.ExecuteFormat(CertifyUserKeySql().c_str(), pParam->strID.c_str(),
+    if (query.ExecuteFormat(CertifyUserKeySql().c_str(), EscapeSqlQuotes(pParam->strID).c_str(),
                             md5.GetHexDigest()) < 0)
         return CERTIFY_RESULT_ERROR;
     if (!row.dwJID)
@@ -203,7 +219,7 @@ int __cdecl DB_CertifyUser(int nSession, sCertifyParam* pParam)
     InitQuery(&query, g_pAccountDBSession, &row, sizeof(row), nSession);
     CMD5 md5;
     md5.Compute(pParam->str24.c_str());
-    if (query.ExecuteFormat(CertifyUserKeySql().c_str(), pParam->strID.c_str(),
+    if (query.ExecuteFormat(CertifyUserKeySql().c_str(), EscapeSqlQuotes(pParam->strID).c_str(),
                             md5.GetHexDigest()) < 0)
         return CERTIFY_RESULT_ERROR;
     if (!row.dwJID)
@@ -280,9 +296,8 @@ BOOL String_SplitAtDelimiter(const std::string* pstr, std::string* pstrHead,
     return TRUE;
 }
 
-// BUG(GWCERT-005): the password is logged in clear text (escape errors and every answer).
-// BUG(GWCERT-006): the answer is read into 256 bytes with a limit of 1024; a longer answer
-// overwrites the escaped password and the URL.
+// The log lines carry the account name only (the original logged the password too), and the
+// answer and the escaped password get their own buffer sizes (the original: 1024 for both).
 int Certify_YahooKorea(const char* pszID, const char* pszPassword)
 {
     // The stack frame of the original: answer, escaped password, URL, escaped account name.
@@ -294,10 +309,10 @@ int Certify_YahooKorea(const char* pszID, const char* pszPassword)
 
     DWORD cch = 1024;
     if (UrlEscapeA(pszID, pszEscapedID, &cch, URL_ESCAPE_SEGMENT_ONLY) < 0
-        || (cch = 1024, UrlEscapeA(pszPassword, pszEscapedPassword, &cch,
-                                   URL_ESCAPE_SEGMENT_ONLY) < 0))
+        || (cch = 0x100, UrlEscapeA(pszPassword, pszEscapedPassword, &cch,
+                                    URL_ESCAPE_SEGMENT_ONLY) < 0))
     {
-        LogPrintf(0x2000000, "UrlEscapeError : %s, %s", pszID, pszPassword);
+        LogPrintf(0x2000000, "UrlEscapeError : %s", pszID);
         return CERTIFY_RESULT_ERROR;
     }
     if (FAILED(StringCchPrintfA(pszURL, 0x400,
@@ -306,17 +321,17 @@ int Certify_YahooKorea(const char* pszID, const char* pszPassword)
                                 pszEscapedID, pszEscapedPassword)))
     {
         BSAssertFail();
-        LogPrintf(0x2000001, "UrlEscapeError : %s, %s", pszID, pszPassword);
+        LogPrintf(0x2000001, "UrlEscapeError : %s", pszID);
         return CERTIFY_RESULT_ERROR;
     }
     DWORD dwElapsed = 0;
-    if (!Http_GetUrlContent(pszURL, pszAnswer, 0x400, &dwElapsed))
+    if (!Http_GetUrlContent(pszURL, pszAnswer, 0x100, &dwElapsed))
     {
-        LogPrintf(0x2000001, "GetCGIResultString Failed!! (%s)", pszURL);
+        LogPrintf(0x2000001, "GetCGIResultString Failed!! (%s)", pszEscapedID);
         return CERTIFY_RESULT_ERROR;
     }
-    LogPrintf(0x2000001, "[Yahoo] Certification elapsed time is %d ms !! (%s, %s)", dwElapsed,
-              pszEscapedID, pszEscapedPassword);
+    LogPrintf(0x2000001, "[Yahoo] Certification elapsed time is %d ms !! (%s)", dwElapsed,
+              pszEscapedID);
     if (strstr(pszAnswer, "OK:0") || strstr(pszAnswer, "NOMAIL:0"))
         return CERTIFY_RESULT_OK;
     if (!strstr(pszAnswer, "Invalid Password"))
@@ -373,8 +388,6 @@ int Certify_YahooAgeCheck(const char* pszID, sCertifyFreeParam* pFree)
     return CERTIFY_RESULT_OK;
 }
 
-// BUG(GWCERT-005): "there is no additional account info" logs the password.
-// BUG(GWCERT-013): "#$" accounts put the typed password into the SQL text unfiltered.
 int __cdecl Certify_YahooKoreaUDB(int nSession, sCertifyParam* pParam)
 {
     CERTIFY_RESULT_ROW row;
@@ -382,8 +395,9 @@ int __cdecl Certify_YahooKoreaUDB(int nSession, sCertifyParam* pParam)
     if (strstr(pParam->strID.c_str(), "#$"))
     {
         InitQuery(&query, g_pAccountDBSession, &row, sizeof(row), nSession);
-        if (query.ExecuteFormat("exec _CertifyUser_SU '%s','%s'", pParam->strID.c_str(),
-                                pParam->str24.c_str()) < 0)
+        if (query.ExecuteFormat("exec _CertifyUser_SU '%s','%s'",
+                                EscapeSqlQuotes(pParam->strID).c_str(),
+                                EscapeSqlQuotes(pParam->str24).c_str()) < 0)
         {
             return CERTIFY_RESULT_ERROR;
         }
@@ -411,7 +425,8 @@ int __cdecl Certify_YahooKoreaUDB(int nSession, sCertifyParam* pParam)
             return CERTIFY_RESULT_ERROR;
         }
         InitQuery(&query, g_pAccountDBSession, &row, sizeof(row), nSession);
-        if (query.ExecuteFormat("exec _CertifyUser '%s'", pParam->strID.c_str()) < 0)
+        if (query.ExecuteFormat("exec _CertifyUser '%s'",
+                                EscapeSqlQuotes(pParam->strID).c_str()) < 0)
         {
             LogPrintf(0x2000001, "_CertifyUser Query Failed (%s)", query.m_szQuery);
             return CERTIFY_RESULT_ERROR;
@@ -421,8 +436,8 @@ int __cdecl Certify_YahooKoreaUDB(int nSession, sCertifyParam* pParam)
         case 0:
             break;
         case 1:
-            LogPrintf(0x1000000, "there is no additional account info! [%s/%s]",
-                      pParam->strID.c_str(), pParam->str24.c_str());
+            LogPrintf(0x1000000, "there is no additional account info! [%s]",
+                      pParam->strID.c_str());
             return CERTIFY_RESULT_NO_ACCOUNT;
         case 2:
             return CERTIFY_RESULT_2;
@@ -446,7 +461,8 @@ int __cdecl Certify_YahooKoreaUDB(int nSession, sCertifyParam* pParam)
     }
 
     InitQuery(&query, g_pGatewayDBSession, &pParam->b40, 2, nSession);
-    if (query.ExecuteFormat("exec _GetUserSecurityGroup '%s'", pParam->strID.c_str()) < 0)
+    if (query.ExecuteFormat("exec _GetUserSecurityGroup '%s'",
+                            EscapeSqlQuotes(pParam->strID).c_str()) < 0)
     {
         pParam->b40 = 3;
         pParam->b41 = 3;
@@ -500,7 +516,8 @@ int __cdecl Certify_JoymaxCGI(int nSession, sCertifyParam* pParam)
     CERTIFY_TB_ROW row;
     CDBQuery query;
     InitQuery(&query, g_pGatewayDBSession, &row, sizeof(row), nSession);
-    if (query.ExecuteFormat("exec _CertifyTB_User_Portal '%s'", pParam->strID.c_str()) < 0)
+    if (query.ExecuteFormat("exec _CertifyTB_User_Portal '%s'",
+                            EscapeSqlQuotes(pParam->strID).c_str()) < 0)
     {
         LogPrintf(0x2000000, "_CertifyTB_User : Error : %d", 1267);
         return CERTIFY_RESULT_ERROR;
@@ -546,9 +563,14 @@ int __cdecl Certify_JoymaxCGI(int nSession, sCertifyParam* pParam)
 // ---------------------------------------------------------------------------------------------
 // Handler table
 
-// BUG(GWCERT-001): division 0 calls the address 0x400 and division 27 a NULL pointer.
+// Divisions 0 and 27 have no handler (the original table holds 0x400 and NULL there).
+static int Certify_NoHandler(int, sCertifyParam*)
+{
+    return CERTIFY_RESULT_ERROR;
+}
+
 static PFN_CERTIFY_HANDLER const s_apfnCertifyHandler[37] = {
-    (PFN_CERTIFY_HANDLER)0x400,         // 0
+    Certify_NoHandler,                  // 0
     Certify_CertifyUserWithKey,         // 1
     Certify_YahooKoreaUDB,              // 2
     Certify_TBUser_Ext,                 // 3
@@ -575,7 +597,7 @@ static PFN_CERTIFY_HANDLER const s_apfnCertifyHandler[37] = {
     DB_CertifyUser_WithBlockGuide,      // 24
     DB_CertifyUser_WithBlockGuide,      // 25
     Certify_TBUser_Ext,                 // 26
-    NULL,                               // 27
+    Certify_NoHandler,                  // 27
     Certify_TBUser_Ext,                 // 28
     DB_CertifyUser_WithBlockGuide,      // 29
     DB_CertifyUser,                     // 30
@@ -590,7 +612,7 @@ static PFN_CERTIFY_HANDLER const s_apfnCertifyHandler[37] = {
 int UserCertifier_GetHandler(int nSession, sCertifyParam* pParam)
 {
     BYTE byDivision = g_pSelfBody->byDivisionID;
-    if (byDivision > 36)
+    if (byDivision > 36 || s_apfnCertifyHandler[byDivision] == Certify_NoHandler)
     {
         LogPrintf(0x2000000,
                   "There is no certification handler!!! you must register it first!!! [Div ID: "

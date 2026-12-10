@@ -1,17 +1,18 @@
 #include "SR_GameServer/Quest/MissionBase.h"
 
 #include <string.h>
-#include <strsafe.h>
 #include <string>
 #include <vector>
 
 #include "BSLib/BSDebug.h"
 #include "ServerCommon/RefDataObj.h"               // RefObjCommon
-#include "SR_GameServer/GameExtern.h"              // GameReferenceData_FindObjByCodeName
+#include "SR_GameServer/GameExtern.h"              // CReferenceData::FindObjByCodeName
 #include "SR_GameServer/GameServerExtern.h"        // GetSingleton_CGameReferenceData
 #include "SR_GameServer/GObj.h"                    // IGObj
 #include "SR_GameServer/Quest/BasicQuest.h"        // sQuestMissionHead, sBasicQuestData
 #include "SR_GameServer/Quest/QuestBase.h"         // g_mapRefObjEventIDs
+
+#include <strsafe.h>                               // after the CRT headers (C4995 gets)
 
 // MissionBase.cpp: the CMissionBase bodies of the .obj 0x934DA0 .. 0x9354E0 (chunk 124m). The
 // constructor sub_934DD0, the destructor sub_934E00 and slot 3 nullsub_8 are inline in the
@@ -53,15 +54,17 @@ int CMissionBase::OnEvent(MISSION_EVENT_ARGS)
 }
 
 // The event quests registered at the reference object of the monster's code name (the part
-// slots 20 and 21 share). NULL (asserted) without registered events.
+// slots 20 and 21 share). NULL (asserted) without reference object or registered events.
 static const std::vector<DWORD>* FindMobEventIDs(IGObj* pMonster)
 {
     const char* pszCodeName = pMonster->GetCodeName();
     std::string strCodeName(pszCodeName, strlen(pszCodeName));
-    const RefObjCommon* pRef = (const RefObjCommon*)GameReferenceData_FindObjByCodeName(
-        GetSingleton_CGameReferenceData(), strCodeName);
-    // BUG(GS-3693): the object is not checked: a code name without a reference object reads
-    // address 8 (the ID +8 of a NULL row).
+    const RefObjCommon* pRef = (const RefObjCommon*)GetSingleton_CGameReferenceData()->FindObjByCodeName(strCodeName);
+    if (!pRef)
+    {
+        BSAssertFail();
+        return NULL;
+    }
     const DWORD* pdwRefObjID = (const DWORD*)((const BYTE*)pRef + 8);
     if (!*pdwRefObjID)
     {

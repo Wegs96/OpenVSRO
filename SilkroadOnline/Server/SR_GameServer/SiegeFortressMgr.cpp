@@ -31,18 +31,18 @@
 #include "ServerCommon/ReferenceData.h"
 #include "NavMesh_new/RegionID.h"               // RegionID::GetOffsetXZ
 #include "SR_GameServer/GObjChar.h"
-#include "SR_GameServer/GObjExtern.h"           // GameReferenceData_GetLevelData
+#include "SR_GameServer/GObjExtern.h"           // CReferenceData::GetLevelData
 #include "SR_GameServer/Party.h"                // CParty::m_listMember
 #include "BSLib/ChunkAllocator.h"               // NetEngineLog
 #include "ServerCommon/GuildCommon.h"           // GuildMember
-#include "SR_GameServer/EventHandlers.h"        // GameReferenceData_FindA34ByName
-#include "SR_GameServer/GameWorldExtern.h"      // GameReferenceData_Find0D0
-#include "SR_GameServer/GObjNPCNPC.h"           // GameReferenceData_FindEventZoneByName
+#include "SR_GameServer/EventHandlers.h"        // CReferenceData::FindA34ByName
+#include "SR_GameServer/GameWorldExtern.h"      // CReferenceData::Find0D0
+#include "SR_GameServer/GObjNPCNPC.h"           // CReferenceData::FindEventZoneByName
 #include "SR_GameServer/EventArg.h"             // CGameWorldMgr::FindWorld
 #include "SR_GameServer/GameWorld.h"            // CGameWorld::CheckEnter / GetEntryKind
 #include "SR_GameServer/ZoeZoeRnd.h"            // CGCharSkillBlock::m_listBuff / CanApplyBuff
-#include "SR_GameServer/TJ_PenaltyKeeper.h"     // PC_BLOCK_1F40::IsSkillReady
-#include "SR_GameServer/skill/SkillGlobal.h"    // SkillAction_Targets
+#include "SR_GameServer/skill/SkillGlobal.h"
+#include "SR_GameServer/SkillData.h"              // Skill::sSkillActor
 #include "ServerCommon/PoolObject.h"             // PoolObject_LogDoubleRelease
 #include "BSLib/Util/DateTimeUtil.h"
 
@@ -60,7 +60,7 @@ inline CInstanceSiegeFortress* AssertedRecord(CInstanceSiegeFortress* pRecord)
 }  // namespace
 
 // sub_62E550
-void SiegeQuestPCStatus_Release(sSiegeQuestPCStatus** ppEntry)
+void sSiegeQuestPCStatus::Delete(sSiegeQuestPCStatus** ppEntry)
 {
     sSiegeQuestPCStatus* pEntry = *ppEntry;
     if (!pEntry)
@@ -109,8 +109,8 @@ BOOL CSiegeFortressMgr::Initialize()
 
 // sub_62E680: every record of instance table 0x25 (_SiegeFortress, SelectAll on connection 6)
 // becomes a CSiegeFortress (operator new 0x100, slot 1 SetRecord) in the map by FortressID.
-// BUG(GS-2315): a fortress whose SetRecord fails is neither deleted nor put into the map (a
-// leak), and the records of the rest of the list are left unused.
+// A fortress whose SetRecord fails is deleted and the records from its one on go back to the
+// table.
 BOOL CSiegeFortressMgr::LoadFortresses()
 {
     CDBRecordList listRecord;
@@ -131,6 +131,9 @@ BOOL CSiegeFortressMgr::LoadFortresses()
         if (!pFortress->SetRecord(static_cast<CInstanceSiegeFortress*>(*it)))
         {
             LogPrintf(0x2000000, "Failed to Create Siege Fortress Instance");
+            delete pFortress;
+            for (; it != listRecord.end(); ++it)
+                pTable->FreeRecord(*it);
             return FALSE;
         }
         DWORD dwFortressID = (DWORD)AssertedRecord(pFortress->GetRecord())->FortressID;
@@ -173,7 +176,7 @@ DWORD CSiegeFortressMgr::Sub6353A0(DWORD dwID)
 }
 
 // sub_62E540
-sSiegeQuestPCStatus* SiegeQuestPCStatus_New()
+sSiegeQuestPCStatus* sSiegeQuestPCStatus::New()
 {
     sSiegeQuestPCStatus* pEntry = g_SiegeQuestPCStatusPool.Alloc();
     pEntry->m_bInUse = 1;
@@ -181,7 +184,7 @@ sSiegeQuestPCStatus* SiegeQuestPCStatus_New()
 }
 
 // sub_62E5C0
-sSiegeQuestAccumulateDamage* SiegeQuestAccumulateDamage_New()
+sSiegeQuestAccumulateDamage* sSiegeQuestAccumulateDamage::New()
 {
     sSiegeQuestAccumulateDamage* pEntry = g_SiegeQuestAccumulateDamagePool.Alloc();
     pEntry->m_bInUse = 1;
@@ -189,7 +192,7 @@ sSiegeQuestAccumulateDamage* SiegeQuestAccumulateDamage_New()
 }
 
 // sub_62E5D0
-void SiegeQuestAccumulateDamage_Release(sSiegeQuestAccumulateDamage** ppEntry)
+void sSiegeQuestAccumulateDamage::Delete(sSiegeQuestAccumulateDamage** ppEntry)
 {
     sSiegeQuestAccumulateDamage* pEntry = *ppEntry;
     if (!pEntry)
@@ -205,7 +208,7 @@ void SiegeQuestAccumulateDamage_Release(sSiegeQuestAccumulateDamage** ppEntry)
     *ppEntry = NULL;
 }
 
-// sSiegeQuestPCStatus::vf00 (chunk 109). eax: the pool's leftover or the assert's.
+// sSiegeQuestPCStatus::vf00 (chunk 109).
 void sSiegeQuestPCStatus::Release()
 {
     if (m_bInUse)
@@ -514,7 +517,7 @@ sSiegeQuestPCStatus* CSiegeFortressMgr::AddQuestKill(DWORD dwCharID, int nQuestT
         sSiegeQuestPCStatus* pEntry = counts[dwCharID];
         if (!pEntry)
         {
-            pEntry = SiegeQuestPCStatus_New();
+            pEntry = sSiegeQuestPCStatus::New();
             if (pEntry)
             {
                 pEntry->m_dwCharID = dwCharID;
@@ -565,7 +568,7 @@ void CSiegeFortressMgr::AddQuestDamage(CGObjChar* pAttacker, CGObjChar* pChar, i
     }
     else
     {
-        pStatus = SiegeQuestAccumulateDamage_New();
+        pStatus = sSiegeQuestAccumulateDamage::New();
         if (!pStatus)
         {
             BSAssertFail();
@@ -606,7 +609,7 @@ void CSiegeFortressMgr::ClearQuestDamage(CGObjChar* pChar)
     SiegeQuestDamageMap& damage = it->second;
     for (SiegeQuestDamageMap::iterator itDamage = damage.begin(); itDamage != damage.end();
          ++itDamage)
-        SiegeQuestAccumulateDamage_Release(&itDamage->second);
+        sSiegeQuestAccumulateDamage::Delete(&itDamage->second);
     damage.clear();
     m_map24.erase(it);
     RemoveTopAttacker(pChar);
@@ -672,8 +675,7 @@ void CSiegeFortressMgr::GiveQuestItemToParty(CParty* pParty, CGObjPC* pPC, DWORD
         BSAssertFail();
         return;
     }
-    const RefObjCommon* pRef = reinterpret_cast<CReferenceData*>(
-        GetSingleton_CGameReferenceData())->FindRefObj(dwRefItemID);
+    const RefObjCommon* pRef = GetSingleton_CGameReferenceData()->FindRefObj(dwRefItemID);
     if (!pRef)
     {
         BSAssertFail();
@@ -784,7 +786,7 @@ void CSiegeFortressMgr::OnQuestKill(DWORD dwFortressID, CGObjChar* pAttacker, CG
     ClearQuestDamage(pChar);
 
     CReferenceData* pRefData =
-        reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData());
+        GetSingleton_CGameReferenceData();
     typedef CReferenceData::RefSiegeQuestMap QuestMap;
     typedef CReferenceData::RefSiegeQuestRewardMap RewardMap;
     std::pair<QuestMap::iterator, QuestMap::iterator> quests =
@@ -799,7 +801,7 @@ void CSiegeFortressMgr::OnQuestKill(DWORD dwFortressID, CGObjChar* pAttacker, CG
         }
         if (pCount->m_byCount != pQuest->RewardConditionTargetCount)
             continue;
-        pRefData = reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData());
+        pRefData = GetSingleton_CGameReferenceData();
         std::pair<RewardMap::iterator, RewardMap::iterator> rewards =
             pRefData->m_mmapSiegeQuestReward.equal_range(pQuest->QuestID);
         for (RewardMap::iterator it = rewards.first; it != rewards.second; ++it)
@@ -818,8 +820,7 @@ void CSiegeFortressMgr::OnQuestKill(DWORD dwFortressID, CGObjChar* pAttacker, CG
                                          pReward->RewardValue);
                     continue;
                 }
-                const RefObjCommon* pRef = reinterpret_cast<CReferenceData*>(
-                    GetSingleton_CGameReferenceData())->FindRefObj(pReward->RewardRefID);
+                const RefObjCommon* pRef = GetSingleton_CGameReferenceData()->FindRefObj(pReward->RewardRefID);
                 if (!pRef)
                 {
                     BSAssertFail();
@@ -858,8 +859,7 @@ void CSiegeFortressMgr::OnQuestKill(DWORD dwFortressID, CGObjChar* pAttacker, CG
                 CParty* pParty = pPC->m_pParty;
                 if (pParty)
                 {
-                    const BYTE* pLevelData = GameReferenceData_GetLevelData(
-                        GetSingleton_CGameReferenceData(), (int)pParty->m_dwAvgLevel);
+                    const BYTE* pLevelData = GetSingleton_CGameReferenceData()->GetLevelData((int)pParty->m_dwAvgLevel);
                     if (!pLevelData)
                     {
                         BSAssertFail();
@@ -870,8 +870,7 @@ void CSiegeFortressMgr::OnQuestKill(DWORD dwFortressID, CGObjChar* pAttacker, CG
                     GiveQuestSPToParty(pParty, dwFortressID, pPC, (int)dwSP);
                     continue;
                 }
-                const BYTE* pLevelData = GameReferenceData_GetLevelData(
-                    GetSingleton_CGameReferenceData(), pPC->GetLevel());
+                const BYTE* pLevelData = GetSingleton_CGameReferenceData()->GetLevelData(pPC->GetLevel());
                 if (!pLevelData)
                 {
                     BSAssertFail();
@@ -889,12 +888,9 @@ void CSiegeFortressMgr::OnQuestKill(DWORD dwFortressID, CGObjChar* pAttacker, CG
     }
 }
 
-// The owner check of the tax / NPC jobs: the fortress's owner guild is the player's guild and
-// the player (slot 224, the low DWORD) is its master. 0, 0x2806 (not the owner guild) or 0x2807
-// (not the master).
-static WORD SiegeJob_CheckOwnerMaster(CSiegeFortress* pFortress, CGObjPC* pPC)
+WORD CSiegeFortress::CheckOwnerMaster(CGObjPC* pPC)
 {
-    CGuild* pGuild = pFortress->GetOwnerGuild();
+    CGuild* pGuild = GetOwnerGuild();
     if (!pGuild || pGuild->GetID() != pPC->GetGuildID())
         return 0x2806;
     if (!pGuild->IsMemberMaster((DWORD)pPC->GetID64()))
@@ -971,7 +967,7 @@ int CSiegeFortressMgr::Sub62F640(CGObjPC* pPC, CMsg* pMsg, CGObjChar* /*pNPC*/)
         }
         else
         {
-            dwError = SiegeJob_CheckOwnerMaster(pFortress, pPC);
+            dwError = pFortress->CheckOwnerMaster(pPC);
             if (!dwError)
             {
                 int nResult = pFortress->PostTaxRatio(pPC, nTaxRatio);
@@ -1016,7 +1012,7 @@ int CSiegeFortressMgr::Sub62F7C0(CGObjPC* pPC, CMsg* pMsg, CGObjChar* /*pNPC*/)
         }
         else
         {
-            dwError = SiegeJob_CheckOwnerMaster(pFortress, pPC);
+            dwError = pFortress->CheckOwnerMaster(pPC);
             if (!dwError)
             {
                 int nResult = pFortress->PostTaxCollect(pPC, nTax);
@@ -1061,7 +1057,7 @@ int CSiegeFortressMgr::Sub632100(CGObjPC* pPC, CMsg* pMsg, CGObjChar* /*pNPC*/)
         }
         else
         {
-            dwError = SiegeJob_CheckOwnerMaster(pFortress, pPC);
+            dwError = pFortress->CheckOwnerMaster(pPC);
             if (!dwError)
             {
                 BYTE byHired = pFortress->GetNPCHired();
@@ -1125,8 +1121,7 @@ BOOL CSiegeFortressMgr::WriteFortressBattleRecord(CGObjPC* pPC, CMsgStream* pStr
 }
 
 // sub_6351F0 (manager in eax; the closing of a server cord): every fortress of this server
-// saves its tax (PostTaxAccumulate, the result ignored) and logs it. eax: the iterator leftover
-// (ignored).
+// saves its tax (PostTaxAccumulate, the result ignored) and logs it.
 void CSiegeFortressMgr::OnServerClosed()
 {
     for (FortressMap::iterator it = m_mapFortress.begin(); it != m_mapFortress.end(); ++it)
@@ -1207,7 +1202,7 @@ int SiegeJob_Refuse(CGObjPC* pPC, BYTE byKind, DWORD dwError)
 }
 
 // The entries of the reference data the structure jobs read by their offsets (the map +0xD0 of
-// GameReferenceData_Find0D0 and the event zones of GameReferenceData_FindEventZoneByName): the
+// CReferenceData::Find0D0 and the event zones of CReferenceData::FindEventZoneByName): the
 // ID (the RefEventStructID of the spot, DWORD +0), the code name of the structure
 // (std::string +0x50) and the code name of the game world (std::string +0x6C).
 inline DWORD SiegeSpot_GetID(const BYTE* pEntry)
@@ -1225,7 +1220,7 @@ inline const std::string& SiegeSpot_GetWorldCodeName(const BYTE* pEntry)
     return *(const std::string*)(pEntry + 0x6C);
 }
 
-// The entries of the vector +0xA34 (GameReferenceData_FindA34ByName, by the structure's code
+// The entries of the vector +0xA34 (CReferenceData::FindA34ByName, by the structure's code
 // name): the code name of the destroyed structure (std::string +0x20) and of the upgrade of
 // each level 0 .. 3 (std::string +0x3C + 0x1C * level).
 inline const std::string& SiegeUpgrade_GetBaseCodeName(const BYTE* pEntry)
@@ -1386,8 +1381,7 @@ int SiegeForgeJob_Collect(CSiegeFortressMgr* pMgr, CGObjPC* pPC, CMsg* pMsg, BYT
             }
             else
             {
-                const RefObjItem* pRef = (const RefObjItem*)reinterpret_cast<CReferenceData*>(
-                    GetSingleton_CGameReferenceData())->FindRefObj((int)dwItemRefID);
+                const RefObjItem* pRef = (const RefObjItem*)GetSingleton_CGameReferenceData()->FindRefObj((int)dwItemRefID);
                 if (!pRef)
                     BSAssertFail();
                 if (SiegeForge_GetAmount(pForge) < wCount ||
@@ -1457,11 +1451,11 @@ int SiegeForgeJob_Add(CSiegeFortressMgr* pMgr, CGObjPC* pPC, CMsg* pMsg, BYTE by
         !(pGuild->GetMemberSiegeAuthority((DWORD)pPC->GetID64()) & byAuthority))
         return SiegeJob_SendError(pPC, byKind, 0x2817);
     const RefSiegeFortressItemForgeData* pRow =
-        (const RefSiegeFortressItemForgeData*)GameReferenceData_FindItemForge(
-            GetSingleton_CGameReferenceData(), dwItemRefID, dwFortressID);  // sub_63BCA0
+        (const RefSiegeFortressItemForgeData*)GetSingleton_CGameReferenceData()->FindItemForge(dwItemRefID,
+                                                                                               dwFortressID);  // sub_63BCA0
     if (!pRow)
         return SiegeJob_SendError(pPC, byKind, 3);
-    WORD wTypeID = reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData())
+    WORD wTypeID = GetSingleton_CGameReferenceData()
                        ->FindRefObj((int)dwItemRefID)->TypeID;
     BOOL bType = TypeID_Is3_3_3(&wTypeID) && (wTypeID & 0xF800) == 0x1000;
     if (bType != bForgeKind)
@@ -1676,8 +1670,7 @@ int CSiegeFortressMgr::Sub633910(CGObjPC* pPC, CMsg* pMsg, CGObjChar* pNPC)
     if (!pFortress)
         return SiegeJob_SendError(pPC, 7, 3);
     std::string strName(pNPC->GetCodeName());
-    if (!GameReferenceData_IsFortressRequestNPC(GetSingleton_CGameReferenceData(), dwFortressID,
-                                                strName))
+    if (!GetSingleton_CGameReferenceData()->IsFortressRequestNPC(dwFortressID, strName))
     {
         return SiegeJob_SendError(pPC, 7, 0x283A);
     }
@@ -1735,8 +1728,7 @@ int CSiegeFortressMgr::Sub633C40(CGObjPC* pPC, CMsg* pMsg, CGObjChar* pNPC)
     if (!pFortress)
         return SiegeJob_SendError(pPC, 8, 3);
     std::string strName(pNPC->GetCodeName());
-    if (!GameReferenceData_IsFortressRequestNPC(GetSingleton_CGameReferenceData(), dwFortressID,
-                                                strName))
+    if (!GetSingleton_CGameReferenceData()->IsFortressRequestNPC(dwFortressID, strName))
     {
         return SiegeJob_SendError(pPC, 8, 0x283B);
     }
@@ -1835,15 +1827,14 @@ int CSiegeFortressMgr::Sub6341B0(CGObjPC* pPC, CMsg* pMsg, CGObjChar* /*pNPC*/)
     *pMsg >> dwFortressID;
     *pMsg >> dwSpotID;
     DWORD dwError;
-    const BYTE* pEntry = GameReferenceData_Find0D0(GetSingleton_CGameReferenceData(), dwSpotID);
+    const BYTE* pEntry = GetSingleton_CGameReferenceData()->Find0D0(dwSpotID);
     if (!pEntry)
     {
         dwError = 3;
     }
     else
     {
-        const RefObjChar* pRefObj = (const RefObjChar*)GameReferenceData_FindObjByCodeName(
-            GetSingleton_CGameReferenceData(), SiegeSpot_GetStructCodeName(pEntry));
+        const RefObjChar* pRefObj = (const RefObjChar*)GetSingleton_CGameReferenceData()->FindObjByCodeName(SiegeSpot_GetStructCodeName(pEntry));
         if (!pRefObj)
         {
             dwError = 0x281E;
@@ -1855,8 +1846,7 @@ int CSiegeFortressMgr::Sub6341B0(CGObjPC* pPC, CMsg* pMsg, CGObjChar* /*pNPC*/)
             {
                 dwError = 0x281F;
             }
-            else if (GameReferenceData_FindFortressIDOfWorld(GetSingleton_CGameReferenceData(),
-                                                             SiegeSpot_GetWorldCodeName(pEntry))
+            else if (GetSingleton_CGameReferenceData()->FindFortressIDOfWorld(SiegeSpot_GetWorldCodeName(pEntry))
                      != dwFortressID)
             {
                 dwError = 0x2820;
@@ -1894,11 +1884,10 @@ int CSiegeFortressMgr::Sub634350(CGObjPC* pPC, CMsg* pMsg, CGObjChar* /*pNPC*/)
     DWORD dwSpotID;
     *pMsg >> dwFortressID;
     *pMsg >> dwSpotID;
-    const BYTE* pEntry = GameReferenceData_Find0D0(GetSingleton_CGameReferenceData(), dwSpotID);
+    const BYTE* pEntry = GetSingleton_CGameReferenceData()->Find0D0(dwSpotID);
     if (!pEntry)
         return SiegeJob_Refuse(pPC, 11, 3);
-    const RefObjChar* pRefObj = (const RefObjChar*)GameReferenceData_FindObjByCodeName(
-        GetSingleton_CGameReferenceData(), SiegeSpot_GetStructCodeName(pEntry));
+    const RefObjChar* pRefObj = (const RefObjChar*)GetSingleton_CGameReferenceData()->FindObjByCodeName(SiegeSpot_GetStructCodeName(pEntry));
     if (!pRefObj)
         return SiegeJob_Refuse(pPC, 11, 0x2821);
     WORD wTypeID = pRefObj->TypeID;
@@ -1910,8 +1899,7 @@ int CSiegeFortressMgr::Sub634350(CGObjPC* pPC, CMsg* pMsg, CGObjChar* /*pNPC*/)
     BYTE byLevel = pMsg->ReadForwardOnly<BYTE>();
     if (byLevel > 3)
         return SiegeJob_Refuse(pPC, 11, 0x2824);
-    if (dwFortressID != GameReferenceData_FindFortressIDOfWorld(
-                            GetSingleton_CGameReferenceData(), SiegeSpot_GetWorldCodeName(pEntry)))
+    if (dwFortressID != GetSingleton_CGameReferenceData()->FindFortressIDOfWorld(SiegeSpot_GetWorldCodeName(pEntry)))
         return SiegeJob_Refuse(pPC, 11, 0x2823);
     CSiegeFortress* pFortress = FindFortress(dwFortressID);
     if (!pFortress)
@@ -1929,12 +1917,11 @@ int CSiegeFortressMgr::Sub634350(CGObjPC* pPC, CMsg* pMsg, CGObjChar* /*pNPC*/)
     const BYTE* pUpgrade;
     {
         std::string strCodeName(pStruct->GetCodeName());
-        pUpgrade = GameReferenceData_FindA34ByName(GetSingleton_CGameReferenceData(), strCodeName);
+        pUpgrade = GetSingleton_CGameReferenceData()->FindA34ByName(strCodeName);
     }
     if (!pUpgrade)
         return SiegeJob_Refuse(pPC, 11, 3);
-    const RefObjChar* pNewRef = (const RefObjChar*)GameReferenceData_FindObjByCodeName(
-        GetSingleton_CGameReferenceData(), SiegeUpgrade_GetLevelCodeName(pUpgrade, byLevel));
+    const RefObjChar* pNewRef = (const RefObjChar*)GetSingleton_CGameReferenceData()->FindObjByCodeName(SiegeUpgrade_GetLevelCodeName(pUpgrade, byLevel));
     if (!pNewRef)
         return SiegeJob_Refuse(pPC, 11, 3);
     CGuild* pGuild = pPC->m_pGuildMember;
@@ -2030,14 +2017,12 @@ int CSiegeFortressMgr::Sub634950(CGObjPC* pPC, CMsg* pMsg, CGObjChar* /*pNPC*/)
     DWORD dwError = 1;
     if (IsSiegeRunning())
         return SiegeJob_Refuse(pPC, 12, 0x2818);
-    const BYTE* pEntry = GameReferenceData_Find0D0(GetSingleton_CGameReferenceData(), dwSpotID);
+    const BYTE* pEntry = GetSingleton_CGameReferenceData()->Find0D0(dwSpotID);
     if (!pEntry)
         return SiegeJob_Refuse(pPC, 12, 3);
-    if (!GameReferenceData_FindObjByCodeName(GetSingleton_CGameReferenceData(),
-                                             SiegeSpot_GetStructCodeName(pEntry)))
+    if (!GetSingleton_CGameReferenceData()->FindObjByCodeName(SiegeSpot_GetStructCodeName(pEntry)))
         return SiegeJob_Refuse(pPC, 12, 0x2825);
-    if (dwFortressID != GameReferenceData_FindFortressIDOfWorld(
-                            GetSingleton_CGameReferenceData(), SiegeSpot_GetWorldCodeName(pEntry)))
+    if (dwFortressID != GetSingleton_CGameReferenceData()->FindFortressIDOfWorld(SiegeSpot_GetWorldCodeName(pEntry)))
         return SiegeJob_Refuse(pPC, 12, 0x2826);
     CSiegeFortress* pFortress = FindFortress(dwFortressID);
     if (!pFortress)
@@ -2118,12 +2103,10 @@ int CSiegeFortressMgr::Sub634C90(CGObjPC* pPC, CMsg* pMsg, CGObjChar* pNPC)
     const RefObjCommon* pRefObj = pNPC->m_pRecord->m_pRefObj;
     if (!pRefObj)
         return SiegeJob_SendError(pPC, 21, 3);
-    const BYTE* pZone = GameReferenceData_FindEventZoneByName(GetSingleton_CGameReferenceData(),
-                                                              pRefObj->OrgObjCodeName128);
+    const BYTE* pZone = GetSingleton_CGameReferenceData()->FindEventZoneByName(pRefObj->OrgObjCodeName128);
     if (!pZone)
         return SiegeJob_SendError(pPC, 21, (WORD)(0x2828 - (wState != 0)));
-    if (dwFortressID != GameReferenceData_FindFortressIDOfWorld(
-                            GetSingleton_CGameReferenceData(), SiegeSpot_GetWorldCodeName(pZone)))
+    if (dwFortressID != GetSingleton_CGameReferenceData()->FindFortressIDOfWorld(SiegeSpot_GetWorldCodeName(pZone)))
         return SiegeJob_SendError(pPC, 21, 0x2829);
     CSiegeFortress* pFortress = FindFortress(dwFortressID);
     if (!pFortress)
@@ -2155,11 +2138,10 @@ int CSiegeFortressMgr::Sub634E30(CGObjPC* /*pPC*/, CMsg* pMsg, CGObjChar* pNPC)
     *pMsg >> byState;
     if (byState != 2 && byState != 0)
         return 0;
-    const BYTE* pEntry = GameReferenceData_Find0D0(GetSingleton_CGameReferenceData(), dwSpotID);
+    const BYTE* pEntry = GetSingleton_CGameReferenceData()->Find0D0(dwSpotID);
     if (!pEntry)
         return 0;
-    if (dwFortressID != GameReferenceData_FindFortressIDOfWorld(
-                            GetSingleton_CGameReferenceData(), SiegeSpot_GetWorldCodeName(pEntry)))
+    if (dwFortressID != GetSingleton_CGameReferenceData()->FindFortressIDOfWorld(SiegeSpot_GetWorldCodeName(pEntry)))
         return 0;
     CSiegeFortress* pFortress = FindFortress(dwFortressID);
     if (!pFortress)
@@ -2174,8 +2156,7 @@ int CSiegeFortressMgr::Sub634E30(CGObjPC* /*pPC*/, CMsg* pMsg, CGObjChar* pNPC)
 }
 
 // sub_634F60 (fortress ID in eax; the manager and the spot ID pushed): PostStructRemove of the
-// spot without a player when the fortress exists. eax: its result or the NULL fortress (the
-// callers ignore it).
+// spot without a player when the fortress exists.
 void CSiegeFortressMgr::Sub634F60(DWORD dwFortressID, DWORD dwRefEventStructID)
 {
     CSiegeFortress* pFortress = FindFortress(dwFortressID);
@@ -2183,8 +2164,7 @@ void CSiegeFortressMgr::Sub634F60(DWORD dwFortressID, DWORD dwRefEventStructID)
         pFortress->PostStructRemove(dwRefEventStructID, NULL);
 }
 
-// sub_635100 (chunk 94; fortress ID in eax, the manager and the object ID pushed): eax the
-// fortress (NULL) or PostObjectRemove's (the callers ignore it).
+// sub_635100 (chunk 94; fortress ID in eax, the manager and the object ID pushed).
 void CSiegeFortressMgr::RemoveObject(DWORD dwFortressID, DWORD dwObjectID)
 {
     CSiegeFortress* pFortress = FindFortress(dwFortressID);
@@ -2236,12 +2216,11 @@ void CSiegeFortressMgr::Sub634FD0(DWORD dwFortressID, DWORD dwRefEventStructID)
     const BYTE* pUpgrade;
     {
         std::string strCodeName(pStruct->GetCodeName());
-        pUpgrade = GameReferenceData_FindA34ByName(GetSingleton_CGameReferenceData(), strCodeName);
+        pUpgrade = GetSingleton_CGameReferenceData()->FindA34ByName(strCodeName);
     }
     if (!pUpgrade)
         return;
-    const RefObjCommon* pRefObj = (const RefObjCommon*)GameReferenceData_FindObjByCodeName(
-        GetSingleton_CGameReferenceData(), SiegeUpgrade_GetBaseCodeName(pUpgrade));
+    const RefObjCommon* pRefObj = (const RefObjCommon*)GetSingleton_CGameReferenceData()->FindObjByCodeName(SiegeUpgrade_GetBaseCodeName(pUpgrade));
     if (!pRefObj)
         return;
     SiegeFortressStruct* pRequest = SiegeFortressStruct::Alloc();
@@ -2258,8 +2237,7 @@ void CSiegeFortressMgr::Sub634FD0(DWORD dwFortressID, DWORD dwRefEventStructID)
 // sub_6352C0 (fortress ID in eax, attacker in ecx, damage in ebx, manager pushed): the
 // attacker's guild (the attacker is a player: TakeDamageInSiege checked it) adds the damage to
 // its stone state of the fortress (PostStoneStateUpdate) or, without one, gets a new stone state
-// (PostStoneStateAdd). A missing fortress is asserted. eax: the posts' result, 0 or the assert's
-// (the caller ignores it).
+// (PostStoneStateAdd). A missing fortress is asserted.
 void CSiegeFortressMgr::Sub6352C0(DWORD dwFortressID, CGObjChar* pAttacker, int nDamage)
 {
     CSiegeFortress* pFortress = FindFortress(dwFortressID);
@@ -2338,7 +2316,8 @@ int CSiegeFortressMgr::Sub62F940(CGObjPC* pPC, CMsg* pMsg, CGObjChar* /*pNPC*/)
 // not the guild master (slot 224) 0x2807; no record or IntroductionModificationPermission not 1
 // 0x284C; a text longer than 0x78 0x283F; else PostModifyIntroduction and the answer is released
 // unsent. Asserted without the player or the answer. eax: a leftover (the binary's function
-// ends with the string's destructor); the caller ignores it.
+// ends with the string's destructor), kept for the kind table's shared int; CGObjPC::
+// OnSiegeNPCReq (0x519E60) passes it on to the player's message handler table.
 int CSiegeFortressMgr::Sub62FA80(CGObjPC* pPC, CMsg* pMsg, CGObjChar* /*pNPC*/)
 {
     if (!pPC)
@@ -2489,7 +2468,7 @@ int CSiegeFortressMgr::Sub62FE70(CGObjPC* pPC, CMsg* pMsg, CGObjChar* /*pNPC*/)
             goto SendError;
         }
         CReferenceData* pRefData =
-            reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData());
+            GetSingleton_CGameReferenceData();
         RefSiegeBlessBuffData* pBless = pRefData->FindSiegeBlessBuff(dwBlessID);
         if (!pBless)
         {
@@ -2503,19 +2482,18 @@ int CSiegeFortressMgr::Sub62FE70(CGObjPC* pPC, CMsg* pMsg, CGObjChar* /*pNPC*/)
         }
         // sub_46C1F0: find in the skill map +0x888, NULL for an unknown ID.
         const CReferenceData::RefSkillMap& skills =
-            reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData())->m_mapSkill;
+            GetSingleton_CGameReferenceData()->m_mapSkill;
         CReferenceData::RefSkillMap::const_iterator itSkill = skills.find(pBless->RefBlessBuffID);
-        const CSkillData* pSkill =
-            itSkill == skills.end() ? NULL : reinterpret_cast<const CSkillData*>(itSkill->second);
+        const RefSkill* pSkill =
+            itSkill == skills.end() ? NULL : itSkill->second;
         CGCharSkillBlock::ActionList& buffs = pPC->m_SkillBlock.m_listBuff;
         for (CGCharSkillBlock::ActionList::iterator it = buffs.begin(); it != buffs.end(); ++it)
         {
-            CSkillAction* pAction = *it;
+            Skill::sSkillActor* pAction = *it;
             if (!pAction)
                 continue;
-            DWORD dwSkillID = *(const DWORD*)(SkillAction_Targets(pAction) + 8);
-            if (GameReferenceData_IsSiegeBlessBuff(GetSingleton_CGameReferenceData(),
-                                                   dwSkillID) == 1)
+            DWORD dwSkillID = pAction->pTargetBlock->dwSkillID;
+            if (GetSingleton_CGameReferenceData()->IsSiegeBlessBuff(dwSkillID) == 1)
                 return pPC->SendError(0xB070, 0x300C);
         }
         if (!pPC->m_Block1F40.IsSkillReady(pSkill, 0, 1))
@@ -2596,7 +2574,7 @@ int CSiegeFortressMgr::Sub6301A0(CGObjPC* pPC, CMsg* pMsg, CGObjChar* /*pNPC*/)
     else
     {
         CReferenceData* pRefData =
-            reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData());
+            GetSingleton_CGameReferenceData();
         const RefSiegeDungeonData* pDungeon = pRefData->FindSiegeDungeon(dwFortressID);
         if (pDungeon)
         {
@@ -2710,7 +2688,7 @@ int CSiegeFortressMgr::Sub630760(CGObjPC* pPC, CMsg* pMsg, CGObjChar* /*pNPC*/)
             goto SendError;
         }
         CReferenceData* pRefData =
-            reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData());
+            GetSingleton_CGameReferenceData();
         RefSiegeDungeonData* pDungeon = pRefData->FindSiegeDungeon(dwFortressID);
         if (!pDungeon)
         {
@@ -2724,7 +2702,7 @@ int CSiegeFortressMgr::Sub630760(CGObjPC* pPC, CMsg* pMsg, CGObjChar* /*pNPC*/)
             goto SendError;
         }
         const BYTE* pWorldRef =
-            GameReferenceData_FindWorldRef(GetSingleton_CGameReferenceData(), pDungeon->WorldID);
+            GetSingleton_CGameReferenceData()->FindWorldRef(pDungeon->WorldID);
         if (!pWorldRef)
         {
             dwError = 0x2842;
@@ -2828,7 +2806,7 @@ int CSiegeFortressMgr::Sub630AC0(CGObjPC* pPC, CMsg* pMsg, CGObjChar* /*pNPC*/)
             goto SendError;
         }
         CReferenceData* pRefData =
-            reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData());
+            GetSingleton_CGameReferenceData();
         RefSiegeDungeonData* pDungeon = pRefData->FindSiegeDungeon(dwFortressID);
         if (!pDungeon)
         {
@@ -2974,7 +2952,7 @@ void CSiegeFortressMgr::ClearQuests()
          itType != m_vec14.end(); ++itType)
     {
         for (SiegeQuestCountMap::iterator it = itType->begin(); it != itType->end(); ++it)
-            SiegeQuestPCStatus_Release(&it->second);                        // sub_62E550
+            sSiegeQuestPCStatus::Delete(&it->second);                        // sub_62E550
         itType->clear();
     }
     for (SiegeQuestVictimMap::iterator itVictim = m_map24.begin(); itVictim != m_map24.end();
@@ -2982,7 +2960,7 @@ void CSiegeFortressMgr::ClearQuests()
     {
         SiegeQuestDamageMap& mapDamage = itVictim->second;
         for (SiegeQuestDamageMap::iterator it = mapDamage.begin(); it != mapDamage.end(); ++it)
-            SiegeQuestAccumulateDamage_Release(&it->second);                // sub_62E5D0
+            sSiegeQuestAccumulateDamage::Delete(&it->second);                // sub_62E5D0
         mapDamage.clear();
     }
     m_map24.clear();
@@ -3327,8 +3305,7 @@ int CSiegeFortressMgr::Sub630450(CGObjPC* pPC, CMsg* pMsg, CGObjChar* /*pNPC*/)
         {
             dwError = 0x283E;
         }
-        else if (!(pDungeon = reinterpret_cast<CReferenceData*>(
-                       GetSingleton_CGameReferenceData())->FindSiegeDungeon(dwFortressID)) ||
+        else if (!(pDungeon = GetSingleton_CGameReferenceData()->FindSiegeDungeon(dwFortressID)) ||
                  !GetSingleton_CGameWorldMgr()->FindWorld((WORD)pDungeon->WorldID))
         {
             dwError = 0x2842;
@@ -3348,8 +3325,7 @@ int CSiegeFortressMgr::Sub630450(CGObjPC* pPC, CMsg* pMsg, CGObjChar* /*pNPC*/)
         {
             dwError = 0x284B;
         }
-        else if (!GameReferenceData_FindWorldRef(GetSingleton_CGameReferenceData(),
-                                                 (DWORD)pDungeon->WorldID))  // sub_4257E0
+        else if (!GetSingleton_CGameReferenceData()->FindWorldRef((DWORD)pDungeon->WorldID))  // sub_4257E0
         {
             dwError = 2;
         }

@@ -10,7 +10,7 @@
 #include "SR_GameServer/AIHive.h"
 #include "SR_GameServer/AITactics.h"               // g_dwAITick
 #include "SR_GameServer/GameTime.h"
-#include "SR_GameServer/GameExtern.h"              // GetSingleton_D6A9B4, GameReferenceData_FindObj
+#include "SR_GameServer/GameExtern.h"              // GetSingleton_D6A9B4, CReferenceData::FindObj
 #include "SR_GameServer/GameServerExtern.h"        // GetSingleton_CGameWorldMgr, GetSingleton_CMap
 #include "SR_GameServer/GameWorld.h"
 #include "SR_GameServer/GameWorldExtern.h"         // g_pRegionManager, CGameWorldMgr::SpawnMonster
@@ -28,15 +28,12 @@
 // ---------------------------------------------------------------------------------------------
 // Provided by other parts
 
-// sub_501AC0 (GObjPC_COSManager.cpp): the value of the key in the map +0x238 of the reference
-// data (the tactics), NULL without one.
-void* RefDataMap238_Find(void* pMap, DWORD dwKey);
 // The layers of a game world and the hive slots of a layer (+0x18): CGameWorld::GetLayers,
 // CGameWorldLayer::GetHiveSlots (GameWorld.h).
 // NoOp_9 (0x5F9930; manager in ecx, world ID in ax) and NoOp_8 (0x5F9910, GObjMob.h): slots of
 // the game world (0 without one); with NoOp_9 set a monster above level 110 is not spawned.
-// CGameWorldMgr::Sub5F9930: GameWorldMgr.h.
-// CGameWorldMgr::Sub5F9910: GameWorldMgr.h.
+// CGameWorldMgr::IsNoSpawnOverMaxLevel: GameWorldMgr.h.
+// CGameWorldMgr::IsUniqueSpawnMsgControlled: GameWorldMgr.h.
 // NavCell_Slot02: CRTNavCell::Slot02 (slot 2, +8) of the place's cell (LINKGAP pass 3).
 
 // The spawn table of the special monsters: CManager_D6A9B4 (Manager_D6A9B4.h).
@@ -52,7 +49,7 @@ inline WORD RefObj_TypeID(const BYTE* pRefObj)
 
 inline CReferenceData* GameRefData()
 {
-    return reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData());
+    return GetSingleton_CGameReferenceData();
 }
 
 } // namespace
@@ -188,8 +185,7 @@ BYTE AI::CNest::Init(CAIHive* pHive, const RefNestRow* pRef, DWORD dwIndex)
 BOOL AI::CNest::LoadRefs()
 {
     DWORD dwTacticsID = m_pRef->TacticsID;
-    RefTacticsRow* pTactics = (RefTacticsRow*)RefDataMap238_Find(&GameRefData()->m_mapTactics,
-                                                                  dwTacticsID);
+    RefTacticsRow* pTactics = GameRefData()->FindTactics(dwTacticsID);
     if (!pTactics || !pTactics->dw04)
     {
         LogPrintf(0x1000000,
@@ -198,7 +194,7 @@ BOOL AI::CNest::LoadRefs()
         return FALSE;
     }
     m_pTacticsRef = pTactics;
-    m_pRefObj = (const BYTE*)((CReferenceData*)((GetSingleton_CGameReferenceData())))->FindRefObj(m_pTacticsRef->dw04);
+    m_pRefObj = (const BYTE*)GetSingleton_CGameReferenceData()->FindRefObj(m_pTacticsRef->dw04);
     if (!m_pRefObj)
     {
         BSAssertFail();
@@ -233,7 +229,7 @@ DWORD AI::CNest::Spawn(WORD wWorldID, WORD wInstanceID, AI_NEST_SLOT* pSlot)
         BSAssertFail();
         return 0;
     }
-    if (GetSingleton_CGameWorldMgr()->Sub5F9930(wWorldID)
+    if (GetSingleton_CGameWorldMgr()->IsNoSpawnOverMaxLevel(wWorldID)
         && *(m_pRefObj + 0x198) > 110)
         return 0;
     if (!m_Place.wRegionID)
@@ -269,8 +265,7 @@ DWORD AI::CNest::Spawn(WORD wWorldID, WORD wInstanceID, AI_NEST_SLOT* pSlot)
                     byKind = (byKind & 0xF1) | 1;
                 else
                     byKind = (byKind & 0xF4) | 4;
-                pTactics = (RefTacticsRow*)RefDataMap238_Find(&GameRefData()->m_mapTactics,
-                                                               m_pTacticsRef->dw8C);
+                pTactics = GameRefData()->FindTactics(m_pTacticsRef->dw8C);
                 if (!pTactics)
                 {
                     BSAssertFail();
@@ -328,7 +323,7 @@ DWORD AI::CNest::Spawn(WORD wWorldID, WORD wInstanceID, AI_NEST_SLOT* pSlot)
                 if (fSum >= fTarget)
                 {
                     byKind = (byKind & 0xF0) | (pEntry->byKind & 0x0F);
-                    pRefObj = (const BYTE*)((CReferenceData*)((GetSingleton_CGameReferenceData())))->FindRefObj(pEntry->dwRefObjID);
+                    pRefObj = (const BYTE*)GetSingleton_CGameReferenceData()->FindRefObj(pEntry->dwRefObjID);
                     if (!pRefObj)
                     {
                         LogPrintf(0x2000001, "pRefSpawnChar == REFDATA_MGR.GetRefObj(%d)",
@@ -348,7 +343,7 @@ DWORD AI::CNest::Spawn(WORD wWorldID, WORD wInstanceID, AI_NEST_SLOT* pSlot)
         BSAssertFail();
     DWORD dwWorldInstance = MAKELONG(wWorldID, wInstanceID);
     CGameWorldMgr* pMgr2 = GetSingleton_CGameWorldMgr();
-    int nNoFlag = pMgr->Sub5F9910(wWorldID);
+    int nNoFlag = pMgr->IsUniqueSpawnMsgControlled(wWorldID);
     BYTE* pMonster = (BYTE*)pMgr2->SpawnMonster(
         &place, dwWorldInstance, 0, pRefObj, (int)(INT_PTR)m_pRef, (int)(INT_PTR)pTactics, fAngle,
         (float)(int)m_pRef->GenerateRadius, byKind, 0, (int)(INT_PTR)&nResult, 0.0f, nNoFlag == 0);
@@ -380,12 +375,15 @@ BYTE AI::CNest::OnLeave(CGObjChar* pOwner, DWORD dwTacticsID)
         BSAssertFail();
         return 0;
     }
+    // The hive is checked before its index is read (the original reads it first).
     CAIHive* pHive = m_pHive;
+    if (!pHive)
+    {
+        BSAssertFail();
+        return 0;
+    }
     AI_HIVE_SLOT& slot = pInstance->GetHiveSlots()->at(pHive->m_dwIndex);
     AI_NEST_SLOT& nest = slot.vecNest.at(m_dwIndex);
-    // BUG(GS-1072): the hive is used for the index before it is asserted.
-    if (!pHive)
-        BSAssertFail();
     if (nest.dwCount == m_pRef->MaxTotalCount)
         nest.dwLastTime = g_dwAITick;
     if (m_pHive)

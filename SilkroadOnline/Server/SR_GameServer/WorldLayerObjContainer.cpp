@@ -105,12 +105,12 @@ inline BOOL IsEqualNoCase(const char* psz, const char* pszWith)
            CSTR_EQUAL;
 }
 
-// The message 0x3027 of one region: the time of the game (+0x20), then the region's part;
+// The message 0x3027 of one region: the time of the game, then the region's part;
 // released (the region only copies it).
 void SendRegionTime(CRegion* pRegion, CGame* pGame)
 {
     CMsg* pMsg = GameMsg_Alloc(0x3027);
-    Msg_WriteWordByteByte((const BYTE*)pGame + 0x20, pMsg);
+    pGame->m_Time.WriteToMsg(pMsg);
     pRegion->WriteTime(1, pMsg);
     pMsg->m_wReadPos = pMsg->m_wWritePos;
     g_pBSNet->ReleaseMsg(pMsg);
@@ -227,7 +227,7 @@ BOOL CMap::Initialize(const char* pszPath)
     g_pRegionManager->ActivateMeshes(0);
 
     // The objects of the event zones (counted, the map is walked in step).
-    CReferenceData* pRef = reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData());
+    CReferenceData* pRef = GetSingleton_CGameReferenceData();
     CReferenceData::RefEventZoneMap& zones = pRef->m_mapEventZone;
     size_t nCount = zones.size();
     CReferenceData::RefEventZoneMap::iterator it = zones.begin();
@@ -244,7 +244,7 @@ BOOL CMap::Initialize(const char* pszPath)
         if (IsEqualNoCase(pZone->str20.c_str(), "OBJECT"))
         {
             CReferenceData* pRef2 =
-                reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData());
+                GetSingleton_CGameReferenceData();
             RefRegionRow* pRegion = MapFindValue(pRef2->m_mapRegion,
                                                  (DWORD)((SNavCallBack*)pZone->dwDC)->m_wRegionID);
             if (pRegion)
@@ -349,14 +349,15 @@ void CMap::OnTimeChanged(BOOL bForced)
         CMsg* pMsg = GameMsg_Alloc(0x3027);
         if (!g_pGame)
             BSAssertFail();
-        Msg_WriteWordByteByte((const BYTE*)g_pGame + 0x20, pMsg);
+        g_pGame->m_Time.WriteToMsg(pMsg);
         for (RegionMap::iterator it = pRegions->begin(); it != pRegions->end(); ++it)
             it->second->WriteTime(1, pMsg);
         pMsg->m_wReadPos = pMsg->m_wWritePos;
-        g_pBSNet->ReleaseMsg(pMsg);
-        // BUG(GS-910): the reference count is read after the message went back to the pool.
-        if (pMsg->m_lRefCount)
+        // The message must be ours alone; its reference count is read before the release (the
+        // binary reads it after the message went back to the pool).
+        if (pMsg->m_lRefCount != 1)
             BSAssertFail();
+        g_pBSNet->ReleaseMsg(pMsg);
         return;
     }
 
@@ -366,7 +367,7 @@ void CMap::OnTimeChanged(BOOL bForced)
     if (m_itRegion != pRegions->end())
     {
         CRegion* pRegion = m_itRegion->second;
-        if (GameRegion_Slot11(pRegion) && pRegion->IsState4ZeroOrOne())
+        if (pRegion->IsActive() && pRegion->IsState4ZeroOrOne())
             SendRegionTime(pRegion, GetSingleton_CGame());
     }
     ++m_itRegion;
@@ -417,7 +418,7 @@ int CMap::SetGameServerOnline(WORD wBodyID, BOOL bOnline)
     return nCount;
 }
 
-void* CMap::FindRegion(DWORD* pdwWorldLayer, WORD wRegionID)
+CRegion* CMap::FindRegion(DWORD* pdwWorldLayer, WORD wRegionID)
 {
     CGameWorld* pWorld = GetSingleton_CGameWorldMgr()->FindWorld(*(WORD*)pdwWorldLayer);
     if (!pWorld)
@@ -425,7 +426,7 @@ void* CMap::FindRegion(DWORD* pdwWorldLayer, WORD wRegionID)
     void* pRegions = pWorld->GetWorldMap();
     if (!pRegions)
         BSAssertFail();
-    return (void*)GameWorld_FindRegion(pRegions, wRegionID);
+    return (CRegion*)GameWorld_FindRegion(pRegions, wRegionID);
 }
 
 void CMap::FitPlace(GOBJ_PLACE* pPlace2, DWORD* pdwWorldRegion, int nOne, GOBJ_PLACE place)
@@ -489,9 +490,9 @@ void CMap::CollectCells(std::vector<void*>* pVec, const GOBJ_PLACE* pPlace,
         fRadius = 1.0f;
     }
     GetSingleton_CMap();
-    void* pRegion = CMap::FindRegion((DWORD*)pdwWorldLayer, pPlace->wRegionID);
-    if (pRegion && *(DWORD*)((BYTE*)pRegion + 0xC) && GameRegion_Slot11(pRegion))
-        ((CRegion*)pRegion)->CollectBlocks((DWORD*)pdwWorldLayer, pPlace, fRadius,
+    CRegion* pRegion = CMap::FindRegion((DWORD*)pdwWorldLayer, pPlace->wRegionID);
+    if (pRegion && *(DWORD*)((BYTE*)pRegion + 0xC) && pRegion->IsActive())
+        pRegion->CollectBlocks((DWORD*)pdwWorldLayer, pPlace, fRadius,
                                            reinterpret_cast<MsgBlockVector*>(pVec));
 }
 
@@ -522,13 +523,12 @@ void CMap::RandomOffset(Vector3* pPos, float fRadius, WORD* pwRegionID, float fM
     RegionID::Normalize(pPos, pwRegionID);
 }
 
-int GameReferenceData_GetServerRegions(std::vector<DWORD>* pVec, void* pRefData,
-                                       int nServerIndex)
+int CReferenceData::GetServerRegions(std::vector<DWORD>* pVec, int nServerIndex)
 {
     if (!pVec->empty())
         BSAssertFail();
     pVec->clear();
-    CReferenceData::RefRegionMap& regions = ((CReferenceData*)pRefData)->m_mapRegion;
+    CReferenceData::RefRegionMap& regions = m_mapRegion;
     size_t nCount = regions.size();
     CReferenceData::RefRegionMap::iterator it = regions.begin();
     for (size_t i = 0; i < nCount; ++it)
@@ -546,10 +546,10 @@ int CMap::GetServerRegionsOfWorld(WORD wWorldID, std::vector<DWORD>* pVec)
     if (!g_wGameServerIndex)
         BSAssertFail();
     std::vector<DWORD> vecWorld;
-    CGameReferenceData* pRefData = GetSingleton_CGameReferenceData();
-    if (!GameReferenceData_GetServerRegions(pVec, pRefData, g_wGameServerIndex))
+    CReferenceData* pRefData = GetSingleton_CGameReferenceData();
+    if (!pRefData->GetServerRegions(pVec, g_wGameServerIndex))
         pVec->clear();
-    CReferenceData* pRef = reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData());
+    CReferenceData* pRef = GetSingleton_CGameReferenceData();
     CReferenceData::RefInstanceWorldRegionVector& vecRegion = pRef->m_vecInstanceWorldRegion;
     for (CReferenceData::RefInstanceWorldRegionVector::iterator it = vecRegion.begin();
          it != vecRegion.end(); ++it)

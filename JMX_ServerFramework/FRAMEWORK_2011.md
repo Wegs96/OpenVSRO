@@ -66,10 +66,10 @@ Unchanged: `CServerProcessMain` (49 slots, 0x400C8), `CServerProcessBase`, `CSoc
 | 0x471650 | `CMsgPool::AllocItemBlock` | Own failure text "CChunkAllocatorMT_For_CMsg::AllocItemBlock() Failed"; `catch(...)` writes the in-use messages per opcode to MsgAllocatorException.log | Generic, exception propagates |
 | 0x46fcc0, 0x46e2f0 | `CMsgPool::AllocFromFreeQueue` / `Free` | "someone try to allocate msg which is already in use", "someone try to free msg already freed" | "someone about to ..." |
 | 0x46b080 | `CSessionTable` (BSNet\SessionTable.cpp) | Named pool, vector +0xB8 | - |
-| 0x46cff0 | `NetEngineLog` (BSNet\NetEngineLog.cpp) | Returns without an engine (NET-005 fixed) | Dereferences `g_pNetEngine` |
+| 0x46cff0 | `NetEngineLog` (BSNet\NetEngineLog.cpp) | Returns without an engine (the 2005 code now too) | Dereferences `g_pNetEngine` |
 | 0x464ef0 | `CSockStream::SendQueuedWithLimit` (BSNet\SockStream.cpp) | NERR_PEER_DOESNT_RESPONSE with 0x2000001 | 0x1000000 |
-| 0x462240 | `BSDebugWriteMiniDump` (BSLib\BSDebug.cpp) | Dumps numbered with a counter, handle checked (BSLIB-004 fixed), a failed write logged to very_fatal_log.txt | `rand() % 10`, unchecked |
-| 0x4624e0 | `WalkStack` | Concatenation limit 4096 | 520 (BSLIB-003) |
+| 0x462240 | `BSDebugWriteMiniDump` (BSLib\BSDebug.cpp) | Dumps numbered with a counter, handle checked, a failed write logged to very_fatal_log.txt | `rand() % 10`, unchecked |
+| 0x4624e0 | `WalkStack` | Concatenation limit 4096 | 520 |
 | 0x462960, 0x462d10 | `BSAssertDialogW`, `BSAssertDialog_ShowMessage` | Wide assert dialog sharing the message part with `BSAssertDialog` | - |
 | 0x4619f0 | `File_AppendString` (BSDebug.cpp) | New: appends a string to a file | - |
 | 0x48a100 | `CThreadManager::CreateThreads` (BSLib\thread\ThreadManager.cpp) | CLAMP log path `D:\WORK2005\Source\JMX_Library\...`, lines 94/95 | Without `Source\`, 92/93 |
@@ -87,19 +87,19 @@ Unchanged: `CServerProcessMain` (49 slots, 0x400C8), `CServerProcessBase`, `CSoc
 | 0x42d630 | `CServerProcessMain::OnMsg_2311` | Shard name copied with 32 | 256 |
 | 0x4122e0, 0x4126c0 | `ServerCord_OnEstablished` / `OnClosed` (ServerBody.cpp) | "server cord established" / "closed" with 0x2000001 | 0 |
 | 0x4100d0 | `ServerCordMap_FindBySession` (ServerBody.cpp) | New: cord of a session | Inlined |
-| 0x434570 | `ServerConfig_Load` (ServerConfig.cpp) | `certification` IP and bind IP copied with 16; a longer token fails the load (FWUTIL-001 fixed) | 256 |
+| 0x434570 | `ServerConfig_Load` (ServerConfig.cpp) | `certification` IP and bind IP copied with 16; a longer token fails the load | 256 |
 | 0x40d840 | `ServerConfig_FindExtraValue` (ServerConfig.cpp) | Defined by the framework (the 2011 monitor uses it) | Defined by each module |
 | 0x4360e0, 0x436130, 0x4367e0 | `MonitorGraph_ReadMsgDumpConfig`, `StartUpdateThread`, `ReadNetEngineCounter` (MonitorGraph.cpp) | Server.cfg "MsgCountOfDumpTrigger" / "MsgDumpTriggerElapseTick" (10000): when the messages in use reach the trigger, "Msg Usage" header and `DumpMsgPool(1, trigger)` under `__try` ("It has been failed to write Msg Dump!") | No dump |
-| 0x44f8c0, 0x44f2a0 | `CrashDump_TopLevelExceptionFilter`, `CrashDump_WriteDump` (CrashDump.cpp) | Filter passes {thread, pointers} to a worker, on a new thread with a 0x19000 stack after a stack overflow (FW11-020); failures logged to ExceptionHandlerInfo.log instead of asserting | Dump written in the filter |
+| 0x44f8c0, 0x44f2a0 | `CrashDump_TopLevelExceptionFilter`, `CrashDump_WriteDump` (CrashDump.cpp) | Filter passes {thread, pointers} to a worker, on a new thread with a 0x19000 stack after a stack overflow (the original leaks the request block; here it is on the filter's stack); failures logged to ExceptionHandlerInfo.log instead of asserting | Dump written in the filter |
 | 0x457170, 0x457a80 | `CServerFrameWindow::CreateFrame`, `OnFrameCommand` (ServerFrameWindow.cpp) | Command 0x9C48 calls the app's slot 16 | - |
 | 0x4579f0 | `CServerFrameWindow::OnDump` | Header lines with 0x2000001 | 0 |
 | 0x457aa0 | `CServerFrameWindow::OnNotify` | Log list menu adds "Register Suspected User", "Unregister Suspected User", "Show Registered Suspected Users" (0x104..0x106, app slot 17 with 0, 1, 2) | 4 items |
 | 0x450b60, 0x450a50 | `Win32_GetLocaleFontName`, `Win32Dialog_SetLocaleFont` (WindowBase.cpp) | 0x419 "Tahoma", 0x41E "Microsoft Sans Serif"; a font that cannot be created is reported in a message box | "Gulim"; nothing |
-| 0x45dfb0 | `CMoniterGraphData::Init` (ServerMoniterView.cpp) | Names of 64 characters or more assert; copy limit 64 (FWUI-003 fixed) | 256 |
+| 0x45dfb0 | `CMoniterGraphData::Init` (ServerMoniterView.cpp) | Names of 64 characters or more assert; copy limit 64 | 256 |
 | 0x45eb00 | `CServerMoniterView::RenderGridBackground` | No `GetDeviceCaps`; CLAMP path with `Source\`, line 439 | 434 |
 
 Code added without a define: `CRegistry` (BSLib\Util\Registry.h, 0x489760..0x4899d0), the UTF-8
-and wide string helpers (BSLib\Util\StringUtil.h, 0x475a10..0x4767b0; FW11-001),
+and wide string helpers (BSLib\Util\StringUtil.h, 0x475a10..0x4767b0),
 `SelfDivision_IsInGroup1/2` (0x40e170 / 0x40e1a0, unreferenced also in GatewayServer),
 `ServerCordMap_FindBySession`, `CServerProcessBase::RegisterTimer`.
 
@@ -107,7 +107,8 @@ These differ only in generated code and are not reproduced: the 2011 compiler's 
 inlining, out-of-line CMsg readers, the inline `CSingleLockBS` (no visible difference unless the
 sync object is NULL), and the assert file names (`D:\WORK2005\Source\Common\Framework\...`).
 
-Bugs of the 2011 code reproduced on purpose: FW11-001, FW11-002, FW11-020 (`docs/original-bugs`).
+The bugs of the 2011 code found here (UTF-8 loops on an invalid lead byte, an unterminated
+registry string, the leaked crash dump request) are fixed.
 
 ## January 2011 (GlobalManager)
 
@@ -139,10 +140,10 @@ member (same size and offsets in every build).
 | Original (GlobalManager) | Function (rewrite file) | January 2011 behaviour | 2008 behaviour |
 |---|---|---|---|
 | 0x4c8590 | `CDBSessionMgr::Open` / `DB_SESSION_COUNT` (BSLib\DB\Database.h/.cpp) | 4 connections per pool | 30 |
-| 0x4c8720, 0x4c8980, 0x4c8a40, 0x4c8810, 0x4c8920 | `CDatabase::InitEnvironment`, `CreateSession`, `DestroySession`, `DestroyAllSessions` | The pool registry is `g_pSetDBSessionMgr`, created on the heap by `InitEnvironment` (before the environment, also when that fails) and deleted by `DestroyAllSessions`; without it `DestroyAllSessions` returns at once (the environment stays) and `DestroySession` dereferences NULL (FW11-021) | Static `g_setDBSessionMgr` |
-| 0x4c9a10 | `CDatabase::ExecDirectWithParams` | Parameter type 6 (`DBPARAM_VARCHAR`): `pszValue` bound as SQL_C_CHAR / SQL_VARCHAR, `cbValue` as column size, buffer length and indicator | Types 0..5; type 6 ends the call (DB-006) |
+| 0x4c8720, 0x4c8980, 0x4c8a40, 0x4c8810, 0x4c8920 | `CDatabase::InitEnvironment`, `CreateSession`, `DestroySession`, `DestroyAllSessions` | The pool registry is `g_pSetDBSessionMgr`, created on the heap by `InitEnvironment` (before the environment, also when that fails) and deleted by `DestroyAllSessions`; without it `DestroyAllSessions` returns at once (the environment stays) and `DestroySession` dereferences NULL (fixed: it returns) | Static `g_setDBSessionMgr` |
+| 0x4c9a10 | `CDatabase::ExecDirectWithParams` | Parameter type 6 (`DBPARAM_VARCHAR`): `pszValue` bound as SQL_C_CHAR / SQL_VARCHAR, `cbValue` as column size, buffer length and indicator | Types 0..5; type 6 ends the call |
 | 0x4cce90 | `CDatabase::HandleSQLError` | First line "Query Error!!! Query Result : %d, Query : %s" | The query alone |
-| 0x4869e0 | `CDBQuery::Execute` (BSLib\DB\DBQuery.cpp) | Statement handle initialised to NULL and freed only when allocated (DB-002 fixed); every `HandleSQLError` call gets `m_szQuery` | Uninitialised handle; `NULL` ("[Unknown query]") |
+| 0x4869e0 | `CDBQuery::Execute` (BSLib\DB\DBQuery.cpp) | Statement handle initialised to NULL and freed only when allocated (as every version now does); every `HandleSQLError` call gets `m_szQuery` | Uninitialised handle; `NULL` ("[Unknown query]") |
 | 0x4caa70 | `CDBTable::DescribeColumns` | Assert file `D:\WORK2005\Source\JMX_Library\BSLib\DB\Database.cpp`, lines 1571 / 1587 | Without `Source\`, lines 1524 / 1540 |
 | 0x4b5310 | `CDateTime::Format` (BSLib\Util\TimeSpan.cpp) | New, no define: the local time as "%d-%02d-%02d %02d:%02d:%02d" (unreferenced in GlobalManager) | - |
 
@@ -152,7 +153,7 @@ errors to the empty trace function instead of `BSAssertFail` and does not check 
 result; only its `CTimeSpan(LONG, int, int, int)` (the same code) is called. The copy
 GlobalManager's code can reach (0x4aedd0..) is the 2008 code.
 
-Bugs of the January 2011 code reproduced on purpose: FW11-021.
+The bug of the January 2011 code found here (`DestroySession` without a registry) is fixed.
 
 ## August 2011 (SR_ShardManager)
 
@@ -193,21 +194,21 @@ classes themselves (the 124 reference tables) are in
 | Original (SR_ShardManager) | Function (rewrite file) | August 2011 behaviour | January 2011 behaviour |
 |---|---|---|---|
 | 0x6b1740, 0x6b1ad0 | `CDBSessionMgr::Open(pszConnect, nCount)`, `CDatabase::CreateSession(nCount, pszConnect)` (BSLib\DB\Database.h/.cpp) | The number of connections is a parameter; 0 or less fails at once without touching the pool | 4 connections |
-| 0x6b28d0 | `CDatabase::ExecDirectWithReturnValue` (Database.cpp) | New, no define: `DBEXEC_RETURN_INT` (2) / `DBEXEC_RETURN_BIGINT` (4) bind `pValue` as output parameter 1 (int / `__int64`), the remaining results are skipped (DB-007); -1 empty text, -3 no statement | - |
+| 0x6b28d0 | `CDatabase::ExecDirectWithReturnValue` (Database.cpp) | New, no define: `DBEXEC_RETURN_INT` (2) / `DBEXEC_RETURN_BIGINT` (4) bind `pValue` as output parameter 1 (int / `__int64`), the remaining results are skipped; -1 empty text, -3 no statement | - |
 | 0x6b2f60 | `CDBRecord::Update(pTable, nGroup)` | Always connection 0, through `ExecDirectWithReturnValue` without an output parameter | `Update(pTable, nConn, nGroup)`, `ExecDirect` |
 | 0x43f920, 0x6b52aa | `CDBRecord::ClearDirty`, `CDBRecord::BuildUpdate` | A group from 64 on asserts, a negative one clears the bit of its low byte; `BuildUpdate` asserts instead of clearing a negative group | Out of range: ignored |
 | 0x404080, 0x402c70 | `CDBRecord::InitData` / `GetData` (slots 5 / 6) | Defaults: clear the dirty bits / the record plus `CDBTableInfo::m_nDataOffset` | Pure |
 | 0x61a580, 0x61a560 | `CDBRecStream::InitData` / `GetData` | Clear +1C, +20, +28 / the buffer at +18 (asserts when NULL) | Pure |
 | 0x402c90, 0x402bd0, 0x41a890 | `CDBRecord::AllocData` / `SetField` / `CopyTo` (slots 4, 7, 8); slot 2 is `GetTableName` | Defaults: assert that the description has groups, then `InitData` / a string column cut at its trailing blanks (SM-002) into the `std::string` member, any other copied with `nSize` bytes / empty | Pure, no slot 8 |
-| 0x61a850, 0x61a7b0, 0x61a590, 0x61a430, 0x61a510 | `CDBRecStream` constructor, destructor, `AllocData`, `SetField`, `WriteRaw` | The row is appended to a buffer of `m_nRowSize` bytes: values with `nSize` bytes, strings as {length, column size, column size - 4 bytes}; an overflow asserts and rethrows nothing (SM-001) | Pure |
+| 0x61a850, 0x61a7b0, 0x61a590, 0x61a430, 0x61a510 | `CDBRecStream` constructor, destructor, `AllocData`, `SetField`, `WriteRaw` | The row is appended to a buffer of `m_nRowSize` bytes: values with `nSize` bytes, strings as {length, column size, column size - 4 bytes}; an overflow asserts and rethrows nothing (fixed: the column is dropped) | Pure |
 | 0x5494a0.., 0x549520.., 0x55ca00 | `CCustomAllocator<T, TPool>` (BSLib\DB\CustomAllocator.h) | New, no define: the record allocator of a table on a `CChunkAllocatorMT<T>` / `CChunkAllocatorST<T>` of 1000 records per block named after the table ("Unknown DB Table"); slots 1 `AllocRecord`, 2 `FreeRecord`, 3 the pool counts | - |
 | 0x41b5a0 | `CMsg::CopyPayloadFrom` (BSNet\Msg.cpp) | New, no define: appends the unread part (mode 1) or the whole payload of another message and marks that one as read | - |
 | 0x688100 | `SelfDivision_IsInGroup3` (ServerFramework.cpp) | New, no define: division 3, 5, 9, 10, 26, 27 or 34 (unreferenced in AgentServer at 0x40e130) | - |
 | 0x40aa40, 0x40b3a0, 0x41b550 | `CMsg::ReadForwardOnly<T>` (BSNet\Msg.h) | New, no define: the forward read the application code inlines (also GlobalManager 0x40e2a0): ignores `m_bReadForward`, a short packet asserts and crashes (`BS_CRASH`) instead of throwing `CMsgException` | - |
 | 0x687f10 | `ServerFramework::Msg_Build2209` (ServerProcess.cpp) | New, no define: a new engine message 0x2209 {DWORD session, WORD opcode}, the header of a packet relayed to a client | - |
 
-No new bug of the August code was found; `ExecDirectWithReturnValue` has the endless
-`SQLMoreResults` loop of DB-007.
+No new bug of the August code was found; `ExecDirectWithReturnValue` had the endless
+`SQLMoreResults` loop of `ExecDirectWithParams` (both end on an error now).
 
 ### Libraries no earlier module linked (SR_ShardManager, also used by SR_GameServer)
 
@@ -227,8 +228,8 @@ with a target (0x6c1d90, added without define; NULL keeps the old behaviour); th
 constructor (0x6c1e50) under `JMX_FRAMEWORK_2011_08` checks neither the ranges nor the mktime
 result (the reachable copy in GlobalManager is the 2008 one).
 
-Bugs of this code reproduced on purpose: FW11-022 (Everymonths_Date stores type 3), FW11-023
-(periods, events and job infos cleared with memset leak short names), FW11-024 (uninitialised
-times at service start), FW11-025 (Repeat_Sometime running slot after the time), FW11-026
-(Once_Date time fields), FW11-027 (FTP password in the log), FW11-028 (reads past a trailing
-lead byte), FW11-029 (unbounded word copy).
+Bugs of this code reproduced on purpose: FW11-023 (periods, events and job infos cleared with
+memset leak short names), FW11-024 (uninitialised times at service start), FW11-025
+(Repeat_Sometime running slot after the time), FW11-026 (Once_Date time fields). Fixed: the type
+of Everymonths_Date, the FTP password in the log, the reads past a trailing lead byte and the
+unbounded word copy.

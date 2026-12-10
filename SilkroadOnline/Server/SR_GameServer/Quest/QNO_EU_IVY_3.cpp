@@ -10,7 +10,7 @@
 #include "ServerCommon/RefRecords.h"               // RefGameWorld
 #include "ServerCommon/ReferenceData.h"            // CReferenceData::FindGameWorldByCodeName
 #include "SR_GameServer/EventHandlers.h"           // CEventHandlers::AddHandler / AddBeforeHandler
-#include "SR_GameServer/GameExtern.h"              // GameReferenceData_FindObjByCodeName
+#include "SR_GameServer/GameExtern.h"              // CReferenceData::FindObjByCodeName
 #include "SR_GameServer/GameServerExtern.h"        // g_pGameReferenceData
 #include "SR_GameServer/GObj.h"
 #include "SR_GameServer/GObjChar.h"                // GOBJ_PARTY_INFO
@@ -269,9 +269,8 @@ int CQNO_EU_IVY_2::OnEvent01(IGObj* pNPC, int /*nEvent*/, int nKind, IGObj* pPla
         sBasicQuestData* pPayData = QuestScript::GetQuestData<sBasicQuestData>(pPlayer, m_dwID);
         if (!pPayData)
         {
-            // BUG(GS-2464): the code name is formatted with %d (as GS-2463).
             g_pEventGameServer->Log(0x2000000,
-                                    "fail pay quest. because don`t have QuestData : %d[%d] - >%s",
+                                    "fail pay quest. because don`t have QuestData : %s[%d] - >%s",
                                     m_strCodeName.c_str(), m_dwID, pPlayer->GetCharName());
         }
         else
@@ -721,18 +720,17 @@ int CQNO_EU_IVY_3::OnEvent01(IGObj* pNPC, int /*nEvent*/, int nKind, IGObj* pPla
         sBasicQuestData* pPayData = QuestScript::GetQuestData<sBasicQuestData>(pPlayer, m_dwID);
         if (!pPayData)
         {
-            // BUG(GS-2464): the code name is formatted with %d (as GS-2463).
             g_pEventGameServer->Log(0x2000000,
-                                    "fail pay quest. because don`t have QuestData : %d[%d] - >%s",
+                                    "fail pay quest. because don`t have QuestData : %s[%d] - >%s",
                                     m_strCodeName.c_str(), m_dwID, pPlayer->GetCharName());
             break;
         }
         if (!QuestScript::InquireItem(pPlayer, s_pszIvy3Proof, 2, (DWORD)-1))
         {
-            // BUG(GS-2464): %d for the code name. BUG(GS-3754): the return skips
+            // BUG(GS-3754): the return skips
             // TerminateMenu / UpdateSpots, the menu stays open.
             return g_pEventGameServer->Log(
-                0x2000000, "fail pay quest. because don`t have Catch Mob : %d[%d] - >%s",
+                0x2000000, "fail pay quest. because don`t have Catch Mob : %s[%d] - >%s",
                 m_strCodeName.c_str(), m_dwID, pPlayer->GetCharName());
         }
         pPayData->m_byPayStep = 1;
@@ -852,8 +850,7 @@ int CQNO_EU_IVY_3::CheckRaise(DWORD dwPlayer, DWORD dwItem)
         fUnit = (float)((double)rand() / 32767.0);
         float fRadius = (float)(fUnit * 80.0 + 20.0);
         const char* pszMob = s_apszIvy3PlaceMob[nPlace];
-        const BYTE* pRefMob = GameReferenceData_FindObjByCodeName(GetSingleton_CGameReferenceData(),
-                                                                  std::string(pszMob));
+        const BYTE* pRefMob = GetSingleton_CGameReferenceData()->FindObjByCodeName(std::string(pszMob));
         if (!pRefMob)
             return 0;
         DWORD dwAI = g_pEventGameServer->GetAIOfCodeName(std::string(pszMob), 0);

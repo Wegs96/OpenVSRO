@@ -39,9 +39,8 @@ public:
     // Slot 4 (0x662A20): unless the manager's m_dw110 is set, every respawn entry whose tick
     // has passed is erased; a dead player of it is revived (ReturnToTown 1, HP / MP to the
     // maximum, SendVitalChange) and moved to the gate of his team (GetGatePosition; asserted
-    // when there is none). eax: the manager pointer when m_dw110 is set, else the address of
-    // m_mapRespawnTick with al 0 (no caller reads it).
-    virtual int Update();                                                   // 4  0x662A20
+    // when there is none).
+    virtual void Update();                                                  // 4  0x662A20
     // Slot 5 (0x662C40): event 4 of a player: the JID leaves the member list and, when it has a
     // team, the team map with the char log 239 / 8 (m_byKind << 16 | m_by32).
     virtual void OnMemberEvent(CGObj* pObj, BYTE byEvent);                  // 5  0x662C40
@@ -68,7 +67,7 @@ public:
     BYTE GetKind() const { return m_byKind; }
     BYTE Get32() const { return m_by32; }
     // sub_662230 (arena in eax, JID in ebx; slot 5, sub_668850): the first entry of the JID
-    // leaves the member list (nothing without one). The caller ignores eax.
+    // leaves the member list (nothing without one).
     void RemoveMember(DWORD dwJID);
     // sub_662380 (__thiscall arena; team, region out, position out; slot 4, sub_668530): the
     // teleport the parameter REF_TELEPORT_BATTLE_ARENA_A_GATE (team 0) / _B_GATE (team 1) of
@@ -104,13 +103,13 @@ public:
     // arena shows for the player: slot 60 for the arena kind 3 (m_byKind), else slot 59.
     const char* GetMemberName(CGObj* pPC);
     // sub_662180 (JID in eax, team in cl, arena pushed; sub_6688F0): the JID's team into the
-    // map +0x10 (nothing when the JID is there). The caller ignores eax.
+    // map +0x10 (nothing when the JID is there).
     void AddTeamMember(DWORD dwJID, BYTE byTeam);
     // sub_662770 (player in eax, arena pushed; CBattleArenaManager::OnMemberEvent): a player's
-    // JID leaves m_mapRespawnTick (find, then erase). eax: a leftover (ignored).
+    // JID leaves m_mapRespawnTick (find, then erase).
     void EraseRespawnTick(CGObj* pObj);
     // sub_6621B0 (arena in eax, JID pushed; sub_6687B0): the JID joins the list +04; a JID that
-    // is there asserts. The caller ignores eax.
+    // is there asserts.
     void AddMember(DWORD dwJID);
     // sub_6622F0 (arena in eax, BYTE +0x32 in dl, kind in cl; sub_6685E0): returns the arena.
     CBattleArenaInfo* SetKind(BYTE byKind, BYTE by32);
@@ -121,7 +120,6 @@ public:
     // The DWORD +0x2C (world | layer << 16), the key of the manager's map.
     DWORD GetWorldLayer() const { return MAKELONG(m_w2C, m_w2E); }
     // sub_6627E0 (arena in esi, value in bl; sub_668A70): +0x30 (asserted above 6), then slot 1.
-    // The caller ignores eax.
     void SetTeamAndInitialize(BYTE byValue);
     // 0x662800 (arena in eax): the address of the JID-to-team map.
     std::map<DWORD, BYTE>* GetTeamMap();
@@ -152,6 +150,13 @@ public:
     DWORD                   m_dw54;             // +54 the play time of the last UpdatePlayTime
     DWORD                   m_dw58;             // +58
     DWORD                   m_dwPlayStarted;    // +5C the shard manager knows the play began
+    void GiveReward(CGObj* pPC, BYTE byResult, CMsg* pMsg);  // 0x669070
+    // sub_669270 (player in esi, value pushed; the arena code; BattleArenaInfoFlag.cpp): 0x34D2
+    // {0xFF, value} to the player; nothing without one.
+    static void SendNotify(CGObj* pPC, BYTE byValue);
+    // sub_6692D0 (player in edi, two values pushed; sub_667B40; BattleArenaInfoFlag.cpp): 0x34D2
+    // {0xFF, 0, value 1, value 2} to the player; nothing without one.
+    static void SendNotify2(CGObj* pPC, BYTE byValue1, BYTE byValue2);
 };
 
 C_ASSERT(FIELD_OFFSET(CBattleArenaInfo, m_mapTeamByJID) == 0x10);

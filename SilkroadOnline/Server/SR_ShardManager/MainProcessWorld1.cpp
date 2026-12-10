@@ -119,7 +119,7 @@ BOOL TempleSeth_OpenGameWorld(WORD* pwWorldID, WORD* pwLayerID)
 // ---------------------------------------------------------------------------------------------
 // Suspected users
 
-void SuspectedUser_LoadFromFile(CMainProcess* pProcess, DWORD dwCommand)
+void CMainProcess::LoadSuspectedUsers(DWORD dwCommand)
 {
     std::vector<DWORD> vecJID;
     FILE* pFile = NULL;
@@ -140,13 +140,12 @@ void SuspectedUser_LoadFromFile(CMainProcess* pProcess, DWORD dwCommand)
     }
     while (nRead == 1);
     fclose(pFile);
-    SuspectedUser_SendCommand(&vecJID, pProcess, dwCommand);
+    SendSuspectedUserCommand(&vecJID, dwCommand);
 }
 
-DWORD SuspectedUser_SendCommand(std::vector<DWORD>* pvecJID, CMainProcess* pProcess,
-                                DWORD dwCommand)
+DWORD CMainProcess::SendSuspectedUserCommand(std::vector<DWORD>* pvecJID, DWORD dwCommand)
 {
-    std::set<DWORD>& setSuspected = pProcess->m_setSuspectedUser;
+    std::set<DWORD>& setSuspected = m_setSuspectedUser;
     if (dwCommand < 2)
     {
         DWORD dwCount = (DWORD)pvecJID->size();
@@ -289,12 +288,12 @@ void UniqueSpawn_BroadcastL3Uniques_34BB(BYTE byFlag)
 // ---------------------------------------------------------------------------------------------
 // Punishment
 
-void sPunishment_SetSlot(int nType, const sPunishmentPeriod* pPeriod, sPunishmentSlot* aSlots)
+void sPunishmentPeriod::SetSlot(int nType, sPunishmentSlot* aSlots) const
 {
     if (nType > 4)
         BSAssertFail();
     // Types below 3 are not checked and land before the list.
     sPunishmentSlot& slot = aSlots[nType - 3];
-    slot.period = *pPeriod;
+    slot.period = *this;
     slot.bSet = 1;
 }

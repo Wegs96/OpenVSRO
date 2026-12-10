@@ -29,7 +29,7 @@ public:
     virtual BOOL Reset();                                                   // 2
     // Slot 3 is pure here (CEDA_MessageShower::vf03 0x60EC90, CEDA_ObjSpawner::vf03 0x60EDD0):
     // the action at a tick of the daemon (CGEventDaemon::OnTick: the tick, the tick count).
-    virtual int vf03(DWORD dwTick, DWORD dwTickCount) = 0;                  // 3
+    virtual void OnTick(DWORD dwTick, DWORD dwTickCount) = 0;               // 3
     // Slot 4: the release to the pool of the derived action (CEDA_MessageShower::vf04 0x60EC60,
     // CEDA_ObjSpawner::vf04 0x60ED90).
     virtual void Release() = 0;                                             // 4
@@ -60,10 +60,10 @@ public:
     virtual BOOL Reset();                                                   // 2
     // CEDA_ObjSpawner::vf03 (0x60EDD0): kind 0 SpawnMonsters, kind 1 SpawnItems; another kind
     // is asserted.
-    virtual int vf03(DWORD dwTick, DWORD dwTickCount);                      // 3
+    virtual void OnTick(DWORD dwTick, DWORD dwTickCount);                   // 3
     // CEDA_ObjSpawner::vf04 (0x60ED90): the in-use byte goes, then the pool (no reset);
     // "why do you about to delete already deleted !!! [CEDA_ObjSpawner]" and an assert when it
-    // was not in use. eax: the pool's leftover (no caller reads it).
+    // was not in use.
     virtual void Release();                                                 // 4
     void ResetForPool() {}
 
@@ -80,7 +80,7 @@ public:
     // 0 a random monster of the level (m_by20: the levels in order from m_byCount up to m_by25,
     // else a random level of the range). NULL (logged) when there is none.
     const RefObjCommon* DecideMonsterToSpawn(int nTick);
-    // sub_60F070 (tick in ecx, tick count in eax, action pushed; vf03 kind 0): a pandora (mode 1)
+    // sub_60F070 (tick in ecx, tick count in eax, action pushed; OnTick kind 0): a pandora (mode 1)
     // with a box: tick 1 registers the box, the last tick finishes it, every tick lowers its HP;
     // monsters spawn only while none of its own lives. Then m_by19 (1 .. 100) monsters of
     // DecideMonsterToSpawn (TypeID 1-1-2-1 only) within 50 of the place, each sent to a place
@@ -88,7 +88,6 @@ public:
     // the attack skill. Nothing (logged) when a place has no cell.
     void SpawnMonsters(int nTick, int nTickCount);
     // sub_60F450 (action in eax): the box gets the daemon's job name and its dead handler.
-    // eax: the handler's result (no caller reads it).
     void RegisterPandora();
     // sub_60F4A0 (action in eax): a pandora box takes the damage of its max HP and is
     // forgotten.
@@ -103,10 +102,10 @@ public:
     // of the reference object (a new record of instance table 4) dropped at the position in
     // the daemon's world. 1, or 0 (the record released or the item removed) on failure.
     int SpawnItem(const ED_POS* pPos, const RefObjCommon* pRef, WORD wCount);
-    // sub_60F710 (__stdcall action; vf03 kind 1): m_by19 items of the reference m_dw27C (the count
-    // 1 .. 100): SpawnEquipItem with the plus m_by280 (1 .. 8) and the flags m_by284 for an
+    // sub_60F710 (__stdcall action; OnTick kind 1): m_by19 items of the reference m_dw27C (the
+    // count 1 .. 100): SpawnEquipItem with the plus m_by280 (1 .. 8) and the flags m_by284 for an
     // equipment item, else SpawnItem with the stack m_w282 (1 .. MaxStack); the clamped values
-    // are stored back. eax: a leftover (void here).
+    // are stored back.
     void SpawnItems();
     // sub_60F8A0 (plus in cl, reference in edx; action, position, flags pushed): an equipment
     // item dropped at the position (flag 1 variance, flag 2 MATTR_NOT_REPARABLE). 1 or 0.
@@ -141,9 +140,9 @@ public:
     // vector deleting 0x610D30: the vftables only.
     virtual ~CEDA_MessageShower() {}
     // CEDA_MessageShower::vf03 (0x60EC90): text (tick - 1) % count of the description to every
-    // player (0x300C {0x0C0B, text}, CGameWorldMgr::Broadcast; see BUG(GS-2210)). No text:
+    // player (0x300C {0x0C0B, text}, CGameWorldMgr::Broadcast, which releases it). No text:
     // asserted.
-    virtual int vf03(DWORD dwTick, DWORD dwTickCount);                      // 3
+    virtual void OnTick(DWORD dwTick, DWORD dwTickCount);                   // 3
     // CEDA_MessageShower::vf04 (0x60EC60): an action in use goes back to the pool (no reset);
     // else "why do you about to delete already deleted !!! [CEDA_MessageShower]" and an assert.
     virtual void Release();                                                 // 4

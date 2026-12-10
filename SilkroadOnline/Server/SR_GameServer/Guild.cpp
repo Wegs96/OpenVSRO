@@ -26,17 +26,16 @@
 #include "SR_GameServer/GObjPC.h"
 #include "SR_GameServer/GItemExpendable.h"     // CGObjPC::RegisterTimedJob
 #include "SR_GameServer/Transaction.h"
-#include "SR_GameServer/TJ_PenaltyKeeper.h"
 #include "SR_GameServer/TJ_PremiumKeeper.h"
-#include "SR_GameServer/TJ_CharParamKeeper.h"
-#include "SR_GameServer/TradeMgr.h"            // Trs_PostWaitResponse
+#include "SR_GameServer/TimedJobManager.h"
+#include "SR_GameServer/TradeMgr.h"            // trs_wait_response::Post
 #include "SR_GameServer/AsyncQuery_CharDataLoader.h"          // CGObjPC::GetGuildID
 #include "SR_GameServer/Object/GObjPC_MsgHandler.h"        // CGuildManager::CheckAllianceInvite
 #include "SR_GameServer/TriggeredActor.h"          // CFlagWorldManager::HasWorld
 #include "SR_GameServer/EventArg.h"                // CGameWorldMgr::Sub5F6C90
 #include "SR_GameServer/AsyncQuery.h"              // AQ_GuildQuery
 #include "SR_GameServer/InstanceItem.h"            // GameDBJob_Post
-#include "SR_GameServer/TradeMgr.h"                // Trs_PostWaitResponse
+#include "SR_GameServer/TradeMgr.h"                // trs_wait_response::Post
 #include "NavMesh_new/RegionID.h"                  // RegionID::GetOffset
 #include "SR_GameServer/Vote.h"
 
@@ -227,16 +226,17 @@ void CGuildManager::OnWaitResponse(trs_wait_response* pJob, BYTE byAnswer)
         }
         // Both must be the masters of their guilds (the guild's master record +1C against the
         // 64-bit ID).
-        // BUG(GS-2330): neither guild pointer is checked; a player who left his guild while the
-        // question was open crashes the server here.
+        // A player who left his guild while the question was open is no master either.
         CGuild* pRequesterGuild = pRequester->m_pGuildMember;
         CGuild* pTargetGuild = pTarget->m_pGuildMember;
-        if ((__int64)(DWORD)pRequesterGuild->m_pMasterRecord->CharID != pRequester->GetID64())
+        if (!pRequesterGuild
+            || (__int64)(DWORD)pRequesterGuild->m_pMasterRecord->CharID != pRequester->GetID64())
         {
             WaitResponse_SendError<0xB110>(pJob, 0x4C1E);
             return;
         }
-        if ((__int64)(DWORD)pTargetGuild->m_pMasterRecord->CharID != pTarget->GetID64())
+        if (!pTargetGuild
+            || (__int64)(DWORD)pTargetGuild->m_pMasterRecord->CharID != pTarget->GetID64())
         {
             WaitResponse_SendError<0xB110>(pJob, 0x4C24);
             return;
@@ -459,56 +459,56 @@ void WriteWarKillName(CMsg* pMsg, const std::string& strUnused, const std::strin
 // The readers
 
 // sub_5CFC20
-void GuildRecord_ReadFromMsg(BYTE byMask, CInstanceGuild* pRecord, CMsg* pMsg)
+void CInstanceGuild::ReadFromMsg(BYTE byMask, CMsg* pMsg)
 {
     if (byMask & 0x01)
-        *pMsg >> pRecord->ID;
+        *pMsg >> ID;
     if (byMask & 0x02)
-        *pMsg >> pRecord->Name;
+        *pMsg >> Name;
     if (byMask & 0x04)
-        *pMsg >> pRecord->Lvl;
+        *pMsg >> Lvl;
     if (byMask & 0x08)
-        *pMsg >> pRecord->GatheredSP;
+        *pMsg >> GatheredSP;
     if (byMask & 0x10)
     {
-        *pMsg >> pRecord->MasterCommentTitle;
-        *pMsg >> pRecord->MasterComment;
+        *pMsg >> MasterCommentTitle;
+        *pMsg >> MasterComment;
     }
     if (byMask & 0x20)
-        *pMsg >> pRecord->CurCrestRev;
+        *pMsg >> CurCrestRev;
     if (byMask & 0x40)
-        *pMsg >> pRecord->MercenaryAttr;
+        *pMsg >> MercenaryAttr;
 }
 
 // sub_5CF940
-void GuildMemberRecord_ReadFromMsg(CMsg* pMsg, CInstanceGuildMember* pRecord)
+void CInstanceGuildMember::ReadFromMsg(CMsg* pMsg)
 {
-    *pMsg >> pRecord->CharID;
-    *pMsg >> pRecord->CharName;
-    *pMsg >> pRecord->MemberClass;
-    *pMsg >> pRecord->CharLevel;
-    *pMsg >> pRecord->GP_Donation;
-    *pMsg >> pRecord->Permission;
-    *pMsg >> pRecord->Contribution;
-    *pMsg >> pRecord->GuildWarKill;
-    *pMsg >> pRecord->GuildWarKilled;
-    *pMsg >> pRecord->Nickname;
-    *pMsg >> pRecord->RefObjID;
-    *pMsg >> pRecord->SiegeAuthority;
+    *pMsg >> CharID;
+    *pMsg >> CharName;
+    *pMsg >> MemberClass;
+    *pMsg >> CharLevel;
+    *pMsg >> GP_Donation;
+    *pMsg >> Permission;
+    *pMsg >> Contribution;
+    *pMsg >> GuildWarKill;
+    *pMsg >> GuildWarKilled;
+    *pMsg >> Nickname;
+    *pMsg >> RefObjID;
+    *pMsg >> SiegeAuthority;
 }
 
 // sub_5CF600
-void GuildGPHistory_ReadFromMsg(CMsg* pMsg, CInstanceGPHistory* pRecord)
+void CInstanceGPHistory::ReadFromMsg(CMsg* pMsg)
 {
-    *pMsg >> pRecord->ID;
-    *pMsg >> pRecord->GuildID;
+    *pMsg >> ID;
+    *pMsg >> GuildID;
     DWORD dwTime = 0;
     *pMsg >> dwTime;
-    *pMsg >> pRecord->CharName;
-    *pMsg >> pRecord->UsedGP;
-    *pMsg >> pRecord->Reason;
+    *pMsg >> CharName;
+    *pMsg >> UsedGP;
+    *pMsg >> Reason;
     CDateTime dt((__time32_t)dwTime);
-    TIMESTAMP_STRUCT& t = pRecord->UsedTime;
+    TIMESTAMP_STRUCT& t = UsedTime;
     t.year = (SQLSMALLINT)dt.GetYear();
     t.month = (SQLUSMALLINT)dt.GetMonth();
     t.day = (SQLUSMALLINT)dt.GetDay();
@@ -519,23 +519,23 @@ void GuildGPHistory_ReadFromMsg(CMsg* pMsg, CInstanceGPHistory* pRecord)
 }
 
 // sub_5CF7D0
-void GuildWarRecord_ReadFromMsg(CInstanceGuildWar* pWar, CMsg* pMsg)
+void CInstanceGuildWar::ReadFromMsg(CMsg* pMsg)
 {
-    *pMsg >> pWar->ID;
+    *pMsg >> ID;
     DWORD dwPackedEnd = 0;
     *pMsg >> dwPackedEnd;
-    *pMsg >> pWar->VictoryPointIndex;
-    *pMsg >> pWar->LodgedGold;
-    *pMsg >> pWar->Guild[0];
-    *pMsg >> pWar->Guild[1];
-    *pMsg >> pWar->PointGain[0];
-    *pMsg >> pWar->PointGain[1];
+    *pMsg >> VictoryPointIndex;
+    *pMsg >> LodgedGold;
+    *pMsg >> Guild[0];
+    *pMsg >> Guild[1];
+    *pMsg >> PointGain[0];
+    *pMsg >> PointGain[1];
     if (dwPackedEnd)
     {
-        PackedDateTime_ToTimestamp(&pWar->WarEndTime, &dwPackedEnd);
+        PackedDateTime_ToTimestamp(&WarEndTime, &dwPackedEnd);
         return;
     }
-    TIMESTAMP_STRUCT& t = pWar->WarEndTime;
+    TIMESTAMP_STRUCT& t = WarEndTime;
     t.second = 0;
     t.minute = 0;
     t.hour = 0;
@@ -683,7 +683,7 @@ WORD CGuildManager::OnCombatResult(CInstanceGuildWar* /*pWar*/, GuildMember* /*p
 }
 
 // sub_5C9BD0
-WORD CGuildManager::OnShardMsg(CMsg* pMsg)
+void CGuildManager::OnShardMsg(CMsg* pMsg)
 {
     BYTE byKind;
     *pMsg >> byKind;
@@ -732,7 +732,6 @@ WORD CGuildManager::OnShardMsg(CMsg* pMsg)
         break;
     }
     pMsg->SkipRemaining();
-    return pMsg->GetWritePos();
 }
 
 // sub_5CC330
@@ -836,7 +835,7 @@ void CGuildManager::OnMemberJoined(CMsg* pMsg)
         return;
     CDBTable* pTable = GetSingleton_CShardDB()->GetTable(TABLE_GUILD_MEMBER);
     CInstanceGuildMember* pRecord = (CInstanceGuildMember*)pTable->CreateRecord();
-    GuildMemberRecord_ReadFromMsg(pMsg, pRecord);
+    pRecord->ReadFromMsg(pMsg);
     pGuild->AddMemberAndNotify(pRecord);
 }
 
@@ -874,7 +873,7 @@ void CGuildManager::OnDonateGP(CMsg* pMsg)
 }
 
 // sub_5CA5A0 (packet in eax, manager in ecx): alliance ID, the two guild IDs. The new record
-// (table 0x0D) gets its slot 5 (InitData) and the ID. ax: a leftover (ignored).
+// (table 0x0D) gets its slot 5 (InitData) and the ID.
 void CGuildManager::OnAllianceCreated(CMsg* pMsg)
 {
     DWORD dwAllianceID;
@@ -894,11 +893,15 @@ void CGuildManager::OnAllianceCreated(CMsg* pMsg)
     pRecord->SetColumn(&InstanceAlliedClanData::ID, (int)dwAllianceID);
     CGuild* pGuild1 = FindGuild(dwGuildID1);
     CGuild* pGuild2 = FindGuild(dwGuildID2);
-    CAlliance* pAlliance = GetSingleton_CGuildManager()->AddAlliance(pRecord);
-    if (!pAlliance || !pGuild1 || !pGuild2)
+    if (!pGuild1 || !pGuild2)
     {
-        // BUG(GS-2312): a missing guild frees the record that AddAlliance already bound to the
-        // new alliance: the alliance keeps a dangling record.
+        BSAssertFail();
+        pTable->FreeRecord(pRecord);
+        return;
+    }
+    CAlliance* pAlliance = GetSingleton_CGuildManager()->AddAlliance(pRecord);
+    if (!pAlliance)
+    {
         BSAssertFail();
         pTable->FreeRecord(pRecord);
         return;
@@ -909,8 +912,7 @@ void CGuildManager::OnAllianceCreated(CMsg* pMsg)
     pGuild2->SetAlliance(pAlliance);
 }
 
-// sub_5CA740 (packet in eax, manager pushed): alliance ID, guild ID, slot. al: a leftover
-// (ignored).
+// sub_5CA740 (packet in eax, manager pushed): alliance ID, guild ID, slot.
 void CGuildManager::OnAllianceGuildJoined(CMsg* pMsg)
 {
     DWORD dwAllianceID;
@@ -1079,7 +1081,7 @@ void CGuildManager::OnGuildWarBegun(CMsg* pMsg)
     CDBTable* pTable = GetSingleton_CShardDB()->GetTable(TABLE_GUILD_WAR);
     CInstanceGuildWar* pWar = (CInstanceGuildWar*)pTable->CreateRecord();
     pWar->InitData();
-    GuildWarRecord_ReadFromMsg(pWar, pMsg);
+    pWar->ReadFromMsg(pMsg);
     DWORD dwPackedNow = 0;
     *pMsg >> dwPackedNow;
 
@@ -1089,15 +1091,15 @@ void CGuildManager::OnGuildWarBegun(CMsg* pMsg)
         BSAssertFail();
     if (!pGuild1 || !pGuild2)
     {
-        // BUG(GS-1736): the new war record is not released.
         BSAssertFail();
+        pTable->FreeRecord(pWar);
         return;
     }
     if (!AddGuildWar(pWar))
     {
-        // BUG(GS-1736): as above.
         BSAssertFail();
         LogPrintf(0x2000001, "OnGuildWarBegun can't AddGuildWar Failed!!! WARID[%d]", pWar->ID);
+        pTable->FreeRecord(pWar);
         return;
     }
 
@@ -1121,13 +1123,13 @@ void CGuildManager::OnGuildWarBegun(CMsg* pMsg)
 
     CMsg* pNotify1 = GameMsg_Alloc(MSG_GUILD_NOTIFY);
     Msg_WriteByte(pNotify1, GUILD_NOTIFY_WAR_BEGUN);
-    GuildWarRecord_WriteToMsg(pWar, pNotify1, nSecondsLeft);
+    pWar->WriteToMsg(pNotify1, nSecondsLeft);
     *pNotify1 << strName2.c_str();
     pGuild1->BroadcastToLocalMember(pNotify1, 0);
 
     CMsg* pNotify2 = GameMsg_Alloc(MSG_GUILD_NOTIFY);
     Msg_WriteByte(pNotify2, GUILD_NOTIFY_WAR_BEGUN);
-    GuildWarRecord_WriteToMsg(pWar, pNotify2, nSecondsLeft);
+    pWar->WriteToMsg(pNotify2, nSecondsLeft);
     *pNotify2 << strName1.c_str();
     pGuild2->BroadcastToLocalMember(pNotify2, 0);
 
@@ -1187,7 +1189,7 @@ void CGuildManager::OnGuildWarKill(CMsg* pMsg)
     }
 
     DWORD nSide = (pWar->Guild[0] != (int)dwKillerGuildID) ? 1 : 0;
-    GuildWarRecord_SetPointGain(pWar, nSide, nPoint + pWar->PointGain[nSide]);
+    pWar->SetPointGain(nSide, nPoint + pWar->PointGain[nSide]);
     CInstanceGuildMember* pKillerRecord = pKiller->m_pRecord;
     pKillerRecord->SetColumn(&InstanceGuildMemberData::Contribution,
                              nPoint + pKillerRecord->Contribution);
@@ -1350,15 +1352,15 @@ void CGuildManager::OnGPHistoryAdded(CMsg* pMsg)
     CInstanceGPHistory* pRecord = dynamic_cast<CInstanceGPHistory*>(pTable->CreateRecord());
     if (pRecord)
     {
-        GuildGPHistory_ReadFromMsg(pMsg, pRecord);
+        pRecord->ReadFromMsg(pMsg);
         CGuild* pGuild = FindGuild(pRecord->GuildID);
         if (pGuild)
         {
             pGuild->AddGPHistory(pRecord, 1);
             return;
         }
+        pTable->FreeRecord(pRecord);            // a guild that is not loaded here
     }
-    // BUG(GS-1735): the new record is not released.
     BSAssertFail();
 }
 
@@ -1456,7 +1458,8 @@ void CGuildManager::OnGuildWarWon(CMsg* pMsg)
             GetSingleton_CLogBuilder()->LogCharByID(NULL, dwMasterID, 77, (DWORD)pWar,
                                                     (DWORD)strWinnerName.c_str());
         }
-        // BUG(GS-1750): without the guild the notification is never sent nor freed.
+        else
+            g_pBSNet->ReleaseMsg(pNotify);      // a guild that is not loaded here
     }
     RemoveGuildWar(pWar);
 }
@@ -1655,16 +1658,17 @@ DWORD* CGuild::GetMercenaryAttrCost(DWORD* pdwGP, BYTE byAttr, DWORD* pdwGold)
     return pdwGP;
 }
 
-void GuildWarRecord_WriteToMsg(const CInstanceGuildWar* pWar, CMsg* pMsg, DWORD dwValue)
+// sub_5CFD30
+void CInstanceGuildWar::WriteToMsg(CMsg* pMsg, DWORD dwSecondsLeft) const
 {
-    pMsg->WriteBytes(&pWar->ID, 4);
-    pMsg->WriteBytes(&dwValue, 4);
-    pMsg->WriteBytes(&pWar->VictoryPointIndex, 1);
-    pMsg->WriteBytes(&pWar->LodgedGold, 4);
-    pMsg->WriteBytes(&pWar->Guild[0], 4);
-    pMsg->WriteBytes(&pWar->Guild[1], 4);
-    pMsg->WriteBytes(&pWar->PointGain[0], 4);
-    pMsg->WriteBytes(&pWar->PointGain[1], 4);
+    pMsg->WriteBytes(&ID, 4);
+    pMsg->WriteBytes(&dwSecondsLeft, 4);
+    pMsg->WriteBytes(&VictoryPointIndex, 1);
+    pMsg->WriteBytes(&LodgedGold, 4);
+    pMsg->WriteBytes(&Guild[0], 4);
+    pMsg->WriteBytes(&Guild[1], 4);
+    pMsg->WriteBytes(&PointGain[0], 4);
+    pMsg->WriteBytes(&PointGain[1], 4);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1822,7 +1826,7 @@ void CGuild::WriteToMsg(CMsg* pMsg, BYTE bFlag)
 }
 
 // CGuild::vf08 (0x5C38A0): the hostile count (low byte of the map size), then per hostile entry
-// the war (GuildWarRecord_WriteToMsg with the seconds until its end: 0x7FFFFFFF when all six
+// the war (CInstanceGuildWar::WriteToMsg with the seconds until its end: 0x7FFFFFFF when all six
 // fields of the end time are 0, negative values as 0) and the other guild's name. An unknown
 // other guild gives a DWORD 0 instead of both. The name string is reused between the entries.
 void CGuild::WriteHostileWars(CMsg* pMsg)
@@ -1862,7 +1866,7 @@ void CGuild::WriteHostileWars(CMsg* pMsg)
         {
             nSecondsLeft = 0x7FFFFFFF;
         }
-        GuildWarRecord_WriteToMsg(pWar, pMsg, nSecondsLeft);
+        pWar->WriteToMsg(pMsg, nSecondsLeft);
         *pMsg << strName.c_str();
     }
 }
@@ -1941,7 +1945,7 @@ BOOL CGuild::OnVoteNotify(CVote* pVote, BYTE byKind, BYTE byFlag, DWORD dwValue)
         Msg_WriteDword(pMsg, pVote->m_dw14);
         return BroadcastToLocalMember(pMsg, 0);
     default:
-        // BUG(GS-2691): the packet is neither sent nor released.
+        g_pBSNet->ReleaseMsg(pMsg);
         return BSAssertFail();
     }
 }
@@ -2077,7 +2081,7 @@ void CGuild::NotifyAllyJoined(CGuild* pAlly)
 }
 
 // sub_5C4550 (alliance in eax, guild in esi): the record is written without a check (the
-// callers pass guilds with records). ax: 1 (the callers ignore it).
+// callers pass guilds with records).
 void CGuild::SetAlliance(CAlliance* pAlliance)
 {
     DBRecord_SetColumn(m_pRecord, CInstanceGuild::s_TableInfo, m_pRecord->Alliance,
@@ -2289,8 +2293,8 @@ void CGuild::OnLockChanged(BYTE byKind, DWORD dwCharID)
         SetLockMember(dwCharID);
         break;
     case 2:
-        // BUG(GS-1731): no check of the lock member before its CharID is read.
-        if (m_pLockMember->GetCharID() == dwCharID)
+        // Without a lock member there is nothing to release (the original reads through NULL).
+        if (m_pLockMember && m_pLockMember->GetCharID() == dwCharID)
         {
             CGObjPC* pPC = Member_PC(m_pLockMember);
             if (pPC)
@@ -2323,7 +2327,7 @@ void CGuild::SetMercenaryAttr(int nGP, BYTE byAttr)
     const BYTE byMask = 0x48;
     Msg_WriteByte(pMsg, GUILD_NOTIFY_GUILD_INFO);
     Msg_WriteByte(pMsg, byMask);
-    GuildRecord_WriteToMsg(pMsg, m_pRecord, byMask);
+    m_pRecord->WriteToMsg(pMsg, byMask);
     BroadcastToLocalMember(pMsg, 0);
 }
 
@@ -2438,7 +2442,9 @@ void CGuild::Rename(const std::string& strName)
         const GUILD_HOSTILE_ENTRY& entry = it->second;
         DWORD dwOther = (DWORD)entry.pWar->Guild[(entry.dwSide + 1) % 2];
         CGuild* pOther = GetSingleton_CGuildManager()->FindGuild(dwOther);
-        // BUG(GS-1732): pOther is not checked for NULL.
+        // A war whose other guild is not loaded is skipped (the original calls through NULL).
+        if (!pOther)
+            continue;
         pOther->NotifyHostileRenamed(strName, ((CGuildCommon*)this)->GetID());
     }
 }
@@ -2475,8 +2481,8 @@ void CGuild::OnMemberValueChanged(CMsg* pMsg)
         BroadcastToLocalMember(pNotify, 0);
         break;
     default:
-        // BUG(GS-1733): the notification is neither sent nor freed.
         BSAssertFail();
+        g_pBSNet->ReleaseMsg(pNotify);
         break;
     }
 }
@@ -2486,11 +2492,11 @@ void CGuild::OnInfoChanged(CMsg* pMsg)
 {
     BYTE byMask;
     *pMsg >> byMask;
-    GuildRecord_ReadFromMsg(byMask, m_pRecord, pMsg);
+    m_pRecord->ReadFromMsg(byMask, pMsg);
     CMsg* pNotify = GameMsg_Alloc(MSG_GUILD_NOTIFY);
     Msg_WriteByte(pNotify, GUILD_NOTIFY_GUILD_INFO);
     pNotify->WriteBytes(&byMask, 1);
-    GuildRecord_WriteToMsg(pNotify, m_pRecord, byMask);
+    m_pRecord->WriteToMsg(pNotify, byMask);
     BroadcastToLocalMember(pNotify, 0);
 
     BYTE byAllyMask = 0;
@@ -2609,17 +2615,17 @@ void CGuild::AttachPC(CGObjPC* pPC)
 }
 
 // sub_5C62E0
-WORD CGuild::GatherSkillPoints(CGObjPC* pPC, int nPoints)
+void CGuild::GatherSkillPoints(CGObjPC* pPC, int nPoints)
 {
     if (!nPoints || !pPC)
-        return 2;
+        return;
     if (GObj_Cast(pPC)->GetLifeState() != 1)
-        return 0x4C07;
+        return;
     CGuild* pGuild = (CGuild*)pPC->m_pGuildMember;
     if (!pGuild)
-        return 0x4C0D;
+        return;
     if (CGuild::GetLevelChecked(pGuild) > 5)
-        return 2;
+        return;
     CMsg* pMsg = g_pBSNet->AllocMsg(FALSE);
     pMsg->SetOpcode(0x78F7);
     DWORD dwCharID = (DWORD)GObj_Cast(pPC)->GetID64();
@@ -2630,7 +2636,6 @@ WORD CGuild::GatherSkillPoints(CGObjPC* pPC, int nPoints)
     pMsg->WriteBytes(&dwCharID, 4);
     pMsg->WriteBytes(&nPoints, 4);
     CMainProcess::SendToShardManager(pMsg);
-    return 1;
 }
 
 // sub_5C6550
@@ -2655,7 +2660,9 @@ WORD CGuildManager::CheckAllianceInvite(CGObjPC* pPC, DWORD dwTargetID)
     CGObjChar* pTarget = CGame::FindObjectByID(dwTargetID);
     if (!pTarget || pTarget->GetLifeState() != 1)
         return 3;
-    // BUG(GS-2052): any object of the ID is read as a player (+0x1CBC).
+    // A target that is not a player is refused (the original reads any object as a player).
+    if (!GObj_Cast(pTarget)->IsPC())
+        return 3;
     CGuild* pTargetGuild = (CGuild*)((CGObjPC*)pTarget)->m_pGuildMember;
     if (!pTargetGuild)
         return 0x4C25;
@@ -2671,7 +2678,7 @@ WORD CGuildManager::CheckAllianceInvite(CGObjPC* pPC, DWORD dwTargetID)
         return 0x4C24;
 
     DWORD dwGuildID = pPC->GetGuildID();
-    return Trs_PostWaitResponse(TRS_QUERY_ALLIANCE_INVITE, 0, pTarget, GObj_Cast(pPC)->m_dwGameID,
+    return trs_wait_response::Post(TRS_QUERY_ALLIANCE_INVITE, 0, pTarget, GObj_Cast(pPC)->m_dwGameID,
                                 dwGuildID, 0, 0, 0) ? 1 : 3;
 }
 
@@ -2856,7 +2863,7 @@ WORD CGuildManager::RemoveMember(CGObjPC* pPC, GuildMember* pMember, BYTE byMode
 WORD CGuildManager::Invite(CGObjPC* pPC, CGObjPC* pTarget, CGuildCommon* pGuild)
 {
     GetSingleton_CLogBuilder()->LogChar(pTarget->GetCharName(), pPC, 67, 0, 0);
-    return GuildReq_ResultOf(Trs_PostWaitResponse(5, 0, pTarget, pPC->m_dwGameID,
+    return GuildReq_ResultOf(trs_wait_response::Post(5, 0, pTarget, pPC->m_dwGameID,
                                                   pGuild->GetID(), 0, 0, 0));
 }
 
@@ -2957,7 +2964,7 @@ void CGuildManager::OnElectionCheckFailed(AQ_GuildQuery* pJob)
 }
 
 // sub_5D1560 (files.tsv: ServerCommon\GuildCommon.cpp, the game server copy; defined here because
-// the entries are written by the game server's GuildGPHistory_WriteToMsgShort). The size goes as a BYTE.
+// the entries are written by CInstanceGPHistory::WriteToMsgShort). The size goes as a BYTE.
 void CGuildCommon::WriteGPHistoryList(CMsg* pMsg)
 {
     BYTE byCount = (BYTE)m_listGPHistory.size();
@@ -2965,7 +2972,7 @@ void CGuildCommon::WriteGPHistoryList(CMsg* pMsg)
     for (std::list<CInstanceGPHistory*>::iterator it = m_listGPHistory.begin();
          it != m_listGPHistory.end(); ++it)
     {
-        GuildGPHistory_WriteToMsgShort(*it, pMsg);
+        (*it)->WriteToMsgShort(pMsg);
     }
 }
 
@@ -3776,7 +3783,7 @@ void CGuildManager::OnMercenaryAttrPaid(trs_sm_guildjob* pJob)
         BSAssertFail();
     pPC->OffsetGold(-(__int64)pJob->m_dwParam1, 15, 1, 0);
     pPC->BackupData(0x80, 0);
-    pPC->Sub4EA690();
+    pPC->ApplyMercenaryGuildBonus();
     BYTE byAttr = (BYTE)pJob->m_dwParam3;
     BYTE byGuildAttr = pGuild->m_pRecord->MercenaryAttr;
     GetSingleton_CLogBuilder()->LogCharByID(NULL, (DWORD)GObj_Cast(pPC)->GetID64(), 84, byAttr,
@@ -3948,9 +3955,10 @@ WORD CGuildManager::RequestMasterElection(CGObjPC* pPC)
         return 0x4C33;
     AQ_GuildQuery* pJob = AQ_GuildQuery::Alloc();                       // sub_441900
     pJob->InitElectionCheck((CGuildMemberGS*)pGuild, pPC->GetJID());
+    // GameDBJob_Post gives a job it cannot post back to its pool itself (the original returns
+    // it a second time).
     if (GameDBJob_Post(pJob, 0))
         return 1;
-    pJob->ReturnToPool();
     return 2;
 }
 
@@ -4030,7 +4038,7 @@ WORD CGuildManager::RequestWar(const std::string* pGuildName, CGObjPC* pPC,
     {
         return 0x4C7A;
     }
-    if (!Trs_PostWaitResponse(10, (DWORD)pRequest, pMaster, pPC->m_dwGameID,
+    if (!trs_wait_response::Post(10, (DWORD)pRequest, pMaster, pPC->m_dwGameID,
                               pPC->GetGuildID(), 0, 0, 0))
     {
         return 3;
@@ -4356,7 +4364,7 @@ WORD CGuildManager::RequestB103(CGObjPC* pPC, DWORD dwCharID)
         return 0x4C1E;
     if (CGuild::IsInSiege(pGuild))
         return 0x4C5D;
-    if (GObjChar_HasEntry(pPC, 2, 4) == 1)
+    if (pPC->HasTimedJob(TIMED_JOB_PENALTY, 4) == 1)
         return 0x4C55;
     if (!pGuild->FindMember(dwCharID))
         return 0x4C1D;

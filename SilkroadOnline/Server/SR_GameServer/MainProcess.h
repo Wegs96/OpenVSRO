@@ -101,8 +101,8 @@ public:
     // the entry from the lobby unless the result is GS_LOGIN_OK.
     WORD EnterGame(CMsg* pMsg, LobbyEntry* pEntry);
 
-    // sub_403600: hands a job to one of the overlap tasks (the caller releases the job when
-    // this fails).
+    // sub_403600: hands a job to one of the overlap tasks; a job it cannot post goes back to its
+    // pool (the caller releases only a job it does not post).
     bool PostJobToTask(ServerFramework::COverlapJob_Local* pJob, CTask* pTask);
 
     // sub_4393A0 (main process in esi; inlined in the Init of the jobs): the main task, which
@@ -155,7 +155,7 @@ public:
     // same code): the route cord session of the body wBodyID in state 5, 0 without one.
     static DWORD GetBodySession(WORD wBodyID);              // 0x402BF0
     // sub_430990 (GameNet.cpp): sends the message to the shard manager session and releases it;
-    // without a session it is logged and only marked read (GS-120). eax: see GameNet.cpp.
+    // without a session it is logged, marked read and released. eax: see GameNet.cpp.
     static int SendToShardManager(CMsg* pMsg);              // 0x430990
 };
 
@@ -176,7 +176,3 @@ inline CMainProcess* GetSingleton_CMainProcess()
         BSAssertFail();
     return g_pMainProcess;
 }
-
-// sub_404880: reads the 0x3C06 shard information (the fields in the order of sShardInfo_Write).
-void sShardInfo_Read(sShardInfo* pInfo, CMsg* pMsg);
-

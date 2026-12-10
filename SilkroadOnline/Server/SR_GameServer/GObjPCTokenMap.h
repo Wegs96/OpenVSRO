@@ -14,7 +14,7 @@ class CInstanceItem;
 
 class CInstancePC;
 
-class CGameReferenceData;
+class CReferenceData;
 
 // GObjPCRecord.cpp: helpers of the player part (0x4F8E90 .. 0x4F9980) on the records of a
 // player and on the item records it handles. The plain column setters of CInstancePC there
@@ -24,14 +24,6 @@ class CGameReferenceData;
 // CInstancePC::SetColumn.
 
 // ITEM_OPTION_BLOCK (the magic option block of an item operation): ServerCommon\RefDataDrop.h.
-
-// sub_4F8E90 (block in eax; sub_4ED910): every field 0 (the mask is set field by field and
-// cleared at the end).
-void ItemOptionBlock_Reset(ITEM_OPTION_BLOCK* pBlock);
-
-// sub_4F9380 (__fastcall, reference data in edx; sub_4E13B0): the ID of the quest with the
-// code name, 0 when there is none.
-DWORD GameRefData_FindQuestID(CGameReferenceData* pRef, const std::string* pstrCodeName);
 
 // sub_4F9820 (unit in ebx, stamp pushed; CGObjPC::vf391, sub_4E4410, sub_4EB860, sub_519D40,
 // sub_5E1B10): Timestamp_GetSpan from the stamp to the local time now.
@@ -90,11 +82,5 @@ class CMsg;
 struct STORAGE_UPDATE;
 
 // GObjPC_StorageMsg.cpp: the storage operation in a message (the mirror of
-// Msg_ReadStorageUpdate, GObjPC.h).
+// STORAGE_UPDATE::Read, GObjPC.h).
 
-// sub_4F76E0 (message in eax; update, mode pushed; CGObjPC::vf386, sub_4DF6B0, sub_4E6980,
-// sub_4E9480, sub_4EC340): the operation byte, the gold amount clamped into the price block
-// (0x0A / 0x18: 100000000, else 1000000000), then the fields of the operation. nMode 1 writes
-// the answer form of some operations (the moved stacks, the slot lists), any other value the
-// request form. An unknown operation is asserted.
-void Msg_WriteStorageUpdate(CMsg* pMsg, STORAGE_UPDATE* pUpdate, int nMode);

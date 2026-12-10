@@ -89,8 +89,8 @@ struct RefObjItem;
 struct ITEM_GRADE_INFO;
 
 // Reads the columns of a CDBRecStream row one after the other (m_nReadPos, m_nFieldCount).
-// A scalar past the end of the row asserts and is read anyway; a string asserts and terminates
-// (see SM-006).
+// A column past the end of the row asserts; the original reads a scalar anyway and terminates on
+// a string, here the value reads as 0 / stays as it was and the read position goes to the end.
 class CRefRow
 {
 public:
@@ -102,9 +102,14 @@ public:
     template <class T>
     CRefRow& operator>>(T& value)
     {
-        // BUG(SM-006): the overrun is only asserted; the value is read past the row.
         if ((int)(m_pRow->m_nReadPos + sizeof(T)) > (int)m_pRow->m_nWritePos)
+        {
             BSAssertFail();
+            value = T();
+            m_pRow->m_nReadPos = m_pRow->m_nWritePos;
+            ++m_pRow->m_nFieldCount;
+            return *this;
+        }
         value = *(const T*)(m_pRow->m_pBuffer + m_pRow->m_nReadPos);
         m_pRow->m_nReadPos += sizeof(T);
         ++m_pRow->m_nFieldCount;
@@ -468,6 +473,9 @@ struct RefRentItem
     TIMESTAMP_STRUCT    ts1C;                    // +1C
     std::vector<DWORD>  vecValue;                // +2C  up to 5 values
 
+    // sub_6AD800 (row in eax; SR_GameServer CGObjPC::vf139, the binding options of a new item):
+    // bit 1 of dwFlags (the value list) is clear; then the item may go onto an existing stack.
+    BOOL HasNoValueList() const;
     // sub_6AD810 (row in eax; SR_GameServer CInstanceRentItemInfo::SetFromRentItem): 0 for an
     // empty list, else the first value. BUG(GS-2690): the random pick (rand() % count) only
     // runs for a count below 1, which cannot happen there; the first value is always taken.
@@ -1487,6 +1495,10 @@ protected:
     ~CReferenceDataInstance();
 };
 
+#ifdef SR_GAMESERVER
+struct GOBJ_HWAN_BONUS;         // SR_GameServer\GObjChar.h
+#endif
+
 class CReferenceData : public CReferenceDataInstance
 {
 public:
@@ -1652,8 +1664,9 @@ public:
     // SR_GameServer 0x6BC3B0 (reference data in eax; key, kind pushed; the quest server's
     // random rows by kind): a random item of the BuildEventItemList lists. Kind 0 takes
     // m_map9CC[key] (NULL when empty); kinds 1 .. 3 take m_map9D8 / m_map9E4 / m_map9F0 and
-    // count the key down to the first non-empty list (NULL below key 0); another kind asserts on
-    // every step. operator[] adds the keys it looks at.
+    // count the key down to the first non-empty list (NULL below key 0); another kind asserts
+    // (NULL). The binary's operator[] adds the keys it looks at and asserts on every step for
+    // another kind; here the keys are only looked up.
     RefObjCommonRow* PickEventItem(int nKey, BYTE byKind);
     // CRefInstanceGenerator::FindServerEvent: NULL when there is none.
     RefServerEvent* FindServerEvent(DWORD dwID);
@@ -1889,6 +1902,71 @@ public:
     // CRefInstanceGenerator::FindObjByCodeName (0x4a0980, the name of the analysis): the rent item
     // of a code name (m_hashRentItem), NULL when there is none.
     RefRentItem* FindRentItem(const char* pszCodeName);     // SM address at the definition
+#ifdef SR_GAMESERVER
+    // The game server's lookups (former GameReferenceData_* free functions; their bodies are in
+    // the SR_GameServer files that use them). Rows the port has no type for yet come back as
+    // const BYTE*.
+    // sub_501AC0 (map in eax, key pushed; GObjPC_COSManager.cpp): the tactics of the ID
+    // (m_mapTactics; 1001 the default AI), NULL without one.
+    RefTacticsRow* FindTactics(DWORD dwTacticsID);
+    RefCollectionBookTheme* FindCollectionBookTheme(const std::string& strName);    // 0x6A0C30
+    RefCollectionBookTheme* FindCollectionBookThemeByID(DWORD dwThemeID);           // 0x6A0DD0
+    RefCollectionBookItem* FindCollectionBookItem(DWORD dwThemeID, DWORD dwSlot);   // 0x6A0B30
+    BOOL IsFortressRequestNPC(DWORD dwFortressID, const std::string& strName);      // 0x63BBC0
+    const BYTE* FindItemForge(DWORD dwRefItemID, DWORD dwFortressID);               // 0x63BCA0
+    DWORD IsSiegeBlessBuff(DWORD dwRefBuffID);                                      // 0x63C1B0
+    // The level row of the level (index level - 1); NULL for a level below 1 or past the end.
+    const BYTE* GetLevelData(int nLevel);                                           // 0x411130
+    const BYTE* FindObj(DWORD dwRefObjID);                                // rewrite helper
+    // The region map (m_mapRegion) as the game server's region view.
+    std::map<DWORD, RefRegionData*>& GetRegionMap();                      // rewrite helper
+    // The "FLOAT32" / "INT32" value pszName of the parameter group pParams.
+    BOOL GetParamFloat(const char* pszName, const BYTE* pParams, float* pfValue);   // 0x4252B0
+    BOOL GetParamInt(const char* pszName, const BYTE* pParams, int* pnValue);       // 0x4255F0
+    // The "STRING" value pszName of the config group strGroup (m_mapGameWorldConfig).
+    BOOL GetParamString(const char* pszName, const std::string& strGroup,
+                        std::string& strOut);                                       // 0x4A23D0
+    const BYTE* FindWorldRef(DWORD dwWorldID);                                      // 0x4257E0
+    const BYTE* Find0D0(DWORD dwID);                                                // 0x425CD0
+    const BYTE* FindWorld(WORD wWorldID);                                           // 0x425E30
+    DWORD GetWorldRefID(WORD wWorldID);                                             // 0x425E10
+    const BYTE* FindObjByCodeName(const std::string& strCodeName);                  // 0x426760
+    const BYTE* FindQuestByName(const std::string& strName);                        // 0x4A1D30
+    const RefOptionalTeleport* FindOptionalTeleport(DWORD dwID);                    // 0x4A1F00
+    const BYTE* FindA34ByName(const std::string& strName);                          // 0x4A2030
+    DWORD FindFortressIDOfWorld(const std::string& strWorldCodeName);               // 0x4A21E0
+    DWORD GetObjListValue(const std::string& strCodeName, BYTE byIndex);            // 0x4A25C0
+    BOOL HasA0CValue(DWORD dwValue, DWORD dwKey);                                   // 0x4A2B00
+    const RefSkill* FindSkillByCodeName(const std::string& strCodeName);            // 0x495690
+    // The fortress ID of the code name (compared without case), 0 without one.
+    DWORD FindFortressID(const std::string& strCodeName);                           // 0x4883B0
+    // The fortress of the ID, NULL when there is none.
+    RefSiegeFortress* FindSiegeFortress(int nFortressID);                           // 0x46C3E0
+    // The hwan levels (m_vecHWANLevel) as the bonus lists of the game server.
+    const std::vector<GOBJ_HWAN_BONUS>* GetHwanBonus(BYTE byLevel);                 // 0x4AC7D0
+    BYTE GetHwanLevelCount() const                                        // rewrite helper
+    {
+        return (BYTE)m_vecHWANLevel.size();
+    }
+    const BYTE* FindEventZoneByName(const std::string& strName);                    // 0x4CC460
+    const RefGachaItemSetRow* RollLoseReward(DWORD dwKey, WORD wRoll);              // 0x4CC5D0
+    const RefGachaItemSetRow* FindWinReward(DWORD dwKey, DWORD dwItemKey);          // 0x4CC9D0
+    const RefShopGroup* FindShopGroupByNPC(DWORD dwRefObjID);                       // 0x4CCAA0
+    // The IDs of the regions of the server index; the count (a vector that is not empty is
+    // asserted).
+    int GetServerRegions(std::vector<DWORD>* pVec, int nServerIndex);               // 0x533030
+    const BYTE* FindAA4ByName(const std::string& strName);                          // 0x5991A0
+    const BYTE* FindAA4Record(const std::string& strGroup, const std::string& strName); // 0x5990F0
+    const BYTE* PickFortressStruct(WORD wValue, BYTE byMode, DWORD dwFortressID);   // 0x51D260
+    const BYTE* FindConfig(const std::string& strName);                             // 0x51D0B0
+    // Of the teleports whose region (not 0) is a field region and whose reference object is a
+    // structure (TypeID 1-4), the one nearest to the region in region steps (the first of equal
+    // ones); NULL when there is none.
+    const BYTE* FindNearestStruct(const WORD* pRegion);                             // 0x431590
+    // The ID of the quest with the code name, 0 when there is none.
+    DWORD FindQuestID(const std::string* pstrCodeName);                             // 0x4F9380
+    RefEventRewardItemList* FindEventRewardItems(DWORD dwEventID);                  // 0x930750
+#endif
 };
 
 #define REF_MEMBER_AT(member, offset) C_ASSERT(FIELD_OFFSET(CReferenceData, member) == offset)

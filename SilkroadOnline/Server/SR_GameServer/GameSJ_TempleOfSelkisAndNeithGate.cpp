@@ -16,20 +16,19 @@
 #include "SR_GameServer/GameServerExtern.h"    // GetSingleton_CGameWorldMgr
 #include "SR_GameServer/GameWorld.h"           // CGameWorld::SendToInstance
 #include "SR_GameServer/GameWorldExtern.h"     // GetSingleton_CPublicInstanceWorldMgr
-#include "SR_GameServer/GObj.h"                // GameReferenceData_FindWorldRef
+#include "SR_GameServer/GObj.h"                // CReferenceData::FindWorldRef
 #include "SR_GameServer/PublicInstance.h"      // CPublicInstanceWorldMgr::UnbindWorldLayer
 #include "SR_GameServer/Transaction.h"         // CLogBuilder::LogSchedule
 #include "SR_GameServer/GObjRelationMgr.h"     // GameMsg_Alloc
 #include "SR_GameServer/MainProcess.h"         // GetSingleton_CMainProcess (m_ShardInfo)
 #include "SR_GameServer/SiegeFortressMgr.h"    // CSiegeFortressMgr::Broadcast
 #include "BSLib/BSDebug.h"
-#include "SR_GameServer/TJ_PenaltyKeeper.h"     // g_pRocTopManager
+#include "SR_GameServer/RocTopManager.h"
 #include "SR_GameServer/BattleArenaInfoFlag.h" // CBattleArenaManager
 #include "SR_GameServer/GameTime.h"            // g_fExpRatio
 #include "SR_GameServer/GObjStruct.h"          // CGObjStruct::AttachTeleportByCodeName
 #include "SR_GameServer/TriggeredActor.h"      // CFlagWorldManager
 #include "NavMesh_new/RegionManagerBody.h"     // IRegionManager::ResolveCell
-#include "SR_GameServer/BoxOffice.h"           // Wicket_IsOnThisServer
 #include "SR_GameServer/DataDrivenGameWorld.h" // CDataDrivenGameWorld::AddLayerObject
 #include "SR_GameServer/Game.h"                // GAME_GATE
 #include "SR_GameServer/GObjChar.h"            // CGObjChar
@@ -211,27 +210,23 @@ namespace
 {
 
 // One step of sub_676490: a new job of the class (NULL when new fails), registered at the
-// executor (sub_975A80: 0 for a NULL job, else 1); a failed registration is logged. eax: the
-// registration's 1 or the log's result.
+// executor (sub_975A80: 0 for a NULL job, else 1); a failed registration is logged.
 template <class T>
-int RegisterDefaultJob(CGame_ScheduleExecutor* pExecutor, const char* pszName)
+void RegisterDefaultJob(CGame_ScheduleExecutor* pExecutor, const char* pszName)
 {
     T* pJob = new T;
-    int nResult = pExecutor->RegisterJob(pJob);
-    if (!nResult)
+    if (!pExecutor->RegisterJob(pJob))
     {
-        nResult = LogPrintf(0x2000001,
-                            "ScheduleExecutor : %s Default ScheduleJob Register Failed !!!",
-                            pszName);
+        LogPrintf(0x2000001, "ScheduleExecutor : %s Default ScheduleJob Register Failed !!!",
+                  pszName);
     }
-    return nResult;
 }
 
 }  // namespace
 
 // sub_676490 (executor in esi; InitializeGame after CreateJobList): the prototypes of the
-// twenty game schedule jobs, in the binary's order. eax: the last step's.
-int CGame_ScheduleExecutor::RegisterDefaultJobs()
+// twenty game schedule jobs, in the binary's order.
+void CGame_ScheduleExecutor::RegisterDefaultJobs()
 {
     RegisterDefaultJob<CGameSJ_SpecialGoodsSelling>(this, "CGameSJ_SpecialGoodsSelling");
     RegisterDefaultJob<CGameSJ_SiegeRequestPeriod>(this, "CGameSJ_SiegeRequestPeriod");
@@ -258,8 +253,7 @@ int CGame_ScheduleExecutor::RegisterDefaultJobs()
     RegisterDefaultJob<CGame_BattleArenaJobParticipation>(this,
                                                           "CGame_BattleArenaJobParticipation");
     RegisterDefaultJob<CGame_BattleArenaJob>(this, "CGame_BattleArenaJob");
-    return RegisterDefaultJob<CGmaeSJ_EUBusinessEventUpdate>(this,
-                                                             "CGmaeSJ_EUBusinessEventUpdate");
+    RegisterDefaultJob<CGmaeSJ_EUBusinessEventUpdate>(this, "CGmaeSJ_EUBusinessEventUpdate");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -275,18 +269,19 @@ NewSchedule::IScheduleJob* CGameSJ_ChinsTomb::CreateInstance()
 
 // CGameSJ_ChinsTomb::vf08. CMsg::Read returns the message in the rewrite; the binary's al of
 // CGameSJ_ChinsTomb::vf05 (chunk 95). The order of the asserts and lookups is the binary's.
-// BUG(GS-3090): without the floor references the notice packet is not released (as in the
-// 0x3C92 handler, GS-061).
+// Without the floor references or an instance the notice packet is released (as in the 0x3C92
+// handler; the binary leaks it without an instance).
 BOOL CGameSJ_ChinsTomb::OnBegin()
 {
     CMsg* pNotice = g_pBSNet->AllocMsg(FALSE);
     pNotice->SetOpcode(0x300C);
-    const BYTE* pFloor5 = (const BYTE*)((CReferenceData*)(GetSingleton_CGameReferenceData()))->FindGameWorldByCodeName((std::string("INS_QINSHI_FLOOR_5", 18)));
-    const BYTE* pFloor6 = (const BYTE*)((CReferenceData*)(GetSingleton_CGameReferenceData()))->FindGameWorldByCodeName((std::string("INS_QINSHI_FLOOR_6", 0x12)));
+    const BYTE* pFloor5 = (const BYTE*)GetSingleton_CGameReferenceData()->FindGameWorldByCodeName((std::string("INS_QINSHI_FLOOR_5", 18)));
+    const BYTE* pFloor6 = (const BYTE*)GetSingleton_CGameReferenceData()->FindGameWorldByCodeName((std::string("INS_QINSHI_FLOOR_6", 0x12)));
     if (!pFloor5 || !pFloor6)
     {
         LogPrintf(0x2000000, "Can't open chin's tomb instance!! reference data is not exists!!");
         BSAssertFail();
+        g_pBSNet->ReleaseMsg(pNotice);
         return FALSE;
     }
     if (*(const WORD*)pFloor5 == 0xFFFF)
@@ -301,6 +296,7 @@ BOOL CGameSJ_ChinsTomb::OnBegin()
     if (!pInst5)
     {
         BSAssertFail();
+        g_pBSNet->ReleaseMsg(pNotice);
         return FALSE;
     }
     if (!g_pPublicInstanceWorldMgr)
@@ -311,7 +307,7 @@ BOOL CGameSJ_ChinsTomb::OnBegin()
     GOBJ_SPAWN_INFO info;
     GAME_POINT aPoint[5];
     for (int i = 0; i < 5; ++i)
-        GamePoint_InitTarget(&aPoint[i]);
+        aPoint[i].InitTarget();
     info.x.nKind = GOBJ_SPAWN_NOT_IN_SET;
     aPoint[0].dw00 = 2;
     aPoint[0].dw08 = MAKELONG(pInst5->m_w34, pInst5->m_w36);
@@ -326,6 +322,7 @@ BOOL CGameSJ_ChinsTomb::OnBegin()
         (pInst6 = GetSingleton_CPublicInstanceWorldMgr()->Find(&dwKey6)) == NULL)
     {
         BSAssertFail();
+        g_pBSNet->ReleaseMsg(pNotice);
         return FALSE;
     }
     if (pInst6 != GetSingleton_CPublicInstanceWorldMgr()->BindWorldLayer(LOWORD(dwKey6),
@@ -346,18 +343,19 @@ BOOL CGameSJ_ChinsTomb::OnBegin()
 
 // CGameSJ_ChinsTomb::vf07 (chunk 95): the gate teleport detached and floor 5 unbound when its
 // instance exists, floor 6 unbound when its instance exists; 0x300C {0x0C11} to every player.
-// BUG(GS-3091): without the floor references the notice packet is not released. The binary
-// returns 1 (0 on that path).
+// Without the floor references the notice packet is released. The binary returns 1 (0 on that
+// path).
 void CGameSJ_ChinsTomb::OnEnd(CDateTime& /*now*/)
 {
     CMsg* pNotice = g_pBSNet->AllocMsg(FALSE);
     pNotice->SetOpcode(0x300C);
-    const BYTE* pFloor5 = (const BYTE*)((CReferenceData*)(GetSingleton_CGameReferenceData()))->FindGameWorldByCodeName((std::string("INS_QINSHI_FLOOR_5", 18)));
-    const BYTE* pFloor6 = (const BYTE*)((CReferenceData*)(GetSingleton_CGameReferenceData()))->FindGameWorldByCodeName((std::string("INS_QINSHI_FLOOR_6", 0x12)));
+    const BYTE* pFloor5 = (const BYTE*)GetSingleton_CGameReferenceData()->FindGameWorldByCodeName((std::string("INS_QINSHI_FLOOR_5", 18)));
+    const BYTE* pFloor6 = (const BYTE*)GetSingleton_CGameReferenceData()->FindGameWorldByCodeName((std::string("INS_QINSHI_FLOOR_6", 0x12)));
     if (!pFloor5 || !pFloor6)
     {
         LogPrintf(0x2000000, "Can't open chin's tomb instance!! reference data is not exists!!");
         BSAssertFail();
+        g_pBSNet->ReleaseMsg(pNotice);
         return;
     }
     WORD wWorld5 = *(const WORD*)pFloor5;
@@ -555,7 +553,7 @@ namespace
 BOOL TempleGate_ReadPair(GAME_GATE* pGates, GAME_POINT* pTargets, const BYTE* pWorldRef,
                          DWORD dwTemplateKey, DWORD dwInstanceKey)
 {
-    if (!GameGate_ReadEnterGate(&pTargets[0], pWorldRef, &pGates[0].point))
+    if (!pGates[0].point.ReadEnterGate(&pTargets[0], pWorldRef))
     {
         BSAssertFail();
         return FALSE;
@@ -564,7 +562,7 @@ BOOL TempleGate_ReadPair(GAME_GATE* pGates, GAME_POINT* pTargets, const BYTE* pW
     pTargets[0].dw00 = 2;
     pTargets[0].dw08 = dwInstanceKey;
     pGates[0].info.vecPoint.push_back(pTargets[0]);
-    if (!GameGate_ReadLeaveGate(&pTargets[1], pWorldRef, &pGates[1].point))
+    if (!pGates[1].point.ReadLeaveGate(&pTargets[1], pWorldRef))
     {
         BSAssertFail();
         return FALSE;
@@ -608,7 +606,7 @@ BOOL TempleGate_OpenInstance(GAME_GATE* pGates, DWORD dwKey, DWORD dwTemplateKey
                 pWorld->AddLayerObject(HIWORD(dwKey), pTeleport);
         }
     }
-    if (Wicket_IsOnThisServer(pWorld) == 1)
+    if (pWorld->IsOnThisServer() == 1)
         pWorld->CheckWorldLayer((const WORD*)&dwKey);
     return TRUE;
 }
@@ -617,35 +615,36 @@ BOOL TempleGate_OpenInstance(GAME_GATE* pGates, DWORD dwKey, DWORD dwTemplateKey
 
 // sub_67A820 / sub_67B7E0 (chunk 96). The world keys are made before the gates are read (their
 // 0xFFFF asserts come earlier than in the binary).
-void GameSJ_OpenTempleGates(const TEMPLE_GATE_WORLDS* pWorlds, BYTE byGateKind,
-                            BYTE byNotifyKind, CGameSJ_TempleOfAnubisAndIsisGate* pStates,
-                            DWORD dwLogLevel)
+void TEMPLE_GATE_WORLDS::OpenGates(BYTE byGateKind, BYTE byNotifyKind,
+                                   CGameSJ_TempleOfAnubisAndIsisGate* pStates, DWORD dwLogLevel) const
 {
     CMsg* pMsg = g_pBSNet->AllocMsg(FALSE);
     pMsg->SetOpcode(MSG_TEMPLE_WORLD_NOTIFY);
     WORD wKind = 0x0C18;
     pMsg->WriteBytes(&wKind, 2);
-    // BUG(GS-3094): on every early return below the notice is not released.
+    // Every early return below releases the notice (the binary leaks it).
     CGameWorld* pTemplate =
         GetSingleton_CGameWorldMgr()->FindByCodeName(std::string("INS_TEMPLE_DEFAULT", 18));
     if (!pTemplate || !pTemplate->GetRefRow())
+    {
+        g_pBSNet->ReleaseMsg(pMsg);
         return;
+    }
     DWORD dwTemplateWorld = pTemplate->GetID();
     GAME_GATE aGate[4];
     GAME_POINT aTarget[4];
     for (int i = 0; i < 4; ++i)
-        GamePoint_InitTarget(&aTarget[i]);
-    WORD wWorldA = (WORD)pWorlds->dwWorldA;
-    WORD wWorldB = (WORD)pWorlds->dwWorldB;
-    const BYTE* pRefA = GameReferenceData_FindWorldRef(GetSingleton_CGameReferenceData(),
-                                                       pWorlds->dwWorldA);
-    const BYTE* pRefB = GameReferenceData_FindWorldRef(GetSingleton_CGameReferenceData(),
-                                                       pWorlds->dwWorldB);
+        aTarget[i].InitTarget();
+    WORD wWorldA = (WORD)dwWorldA;
+    WORD wWorldB = (WORD)dwWorldB;
+    const BYTE* pRefA = GetSingleton_CGameReferenceData()->FindWorldRef(dwWorldA);
+    const BYTE* pRefB = GetSingleton_CGameReferenceData()->FindWorldRef(dwWorldB);
     int nKind = -1;
     switch (byGateKind)
     {
     case 0:
         BSAssertFail();
+        g_pBSNet->ReleaseMsg(pMsg);
         return;
     case 1:
         nKind = GOBJ_SPAWN_TRADER_THIEF;
@@ -663,20 +662,32 @@ void GameSJ_OpenTempleGates(const TEMPLE_GATE_WORLDS* pWorlds, BYTE byGateKind,
             aGate[i].info.x.nKind = nKind;
     }
     DWORD dwTemplateKey = GameWorld_MakeKey(dwTemplateWorld, 1);
-    DWORD dwKeyA = GameWorld_MakeKey(wWorldA, pWorlds->wLayerA);
-    DWORD dwKeyB = GameWorld_MakeKey(wWorldB, pWorlds->wLayerB);
+    DWORD dwKeyA = GameWorld_MakeKey(wWorldA, wLayerA);
+    DWORD dwKeyB = GameWorld_MakeKey(wWorldB, wLayerB);
     if (!TempleGate_ReadPair(&aGate[0], &aTarget[0], pRefA, dwTemplateKey, dwKeyA))
+    {
+        g_pBSNet->ReleaseMsg(pMsg);
         return;
+    }
     if (!TempleGate_ReadPair(&aGate[2], &aTarget[2], pRefB, dwTemplateKey, dwKeyB))
+    {
+        g_pBSNet->ReleaseMsg(pMsg);
         return;
+    }
     pMsg->WriteBytes(&byNotifyKind, 1);
     pMsg->WriteBytes(&byGateKind, 1);
     if (pStates)
         pStates->WriteGateStates(pMsg);
     if (!TempleGate_OpenInstance(&aGate[0], dwKeyA, dwTemplateKey, byGateKind != 0))
+    {
+        g_pBSNet->ReleaseMsg(pMsg);
         return;
+    }
     if (!TempleGate_OpenInstance(&aGate[2], dwKeyB, dwTemplateKey, TRUE))
+    {
+        g_pBSNet->ReleaseMsg(pMsg);
         return;
+    }
     LogPrintf(dwLogLevel, "[%s] And [%s] Temple gate is now Opened!!",
               reinterpret_cast<const RefGameWorld*>(pRefA)->WorldCodeName128.c_str(),
               reinterpret_cast<const RefGameWorld*>(pRefB)->WorldCodeName128.c_str());
@@ -686,7 +697,7 @@ void GameSJ_OpenTempleGates(const TEMPLE_GATE_WORLDS* pWorlds, BYTE byGateKind,
 // sub_67A820
 void CGameSJ_TempleOfSelkisAndNeithGate::OpenGates()
 {
-    GameSJ_OpenTempleGates(&m_Gate, m_by73, 2, NULL, 0);
+    m_Gate.OpenGates(m_by73, 2, NULL, 0);
 }
 
 // sub_67AFB0
@@ -696,7 +707,7 @@ void CGameSJ_TempleOfSelkisAndNeithGate::CloseGates()
     {
         WORD wWorld = m_awWorld[i];
         WORD wLayer = m_awLayer[i];
-        GameReferenceData_FindWorldRef(GetSingleton_CGameReferenceData(), wWorld);
+        GetSingleton_CGameReferenceData()->FindWorldRef(wWorld);
         GetSingleton_CPublicInstanceWorldMgr()->UnbindWorldLayer(wWorld, wLayer);
     }
     std::string strName("Selkis And Neith", 16);
@@ -1122,8 +1133,7 @@ void CGameSJ_SiegePeriod::OnEnd(CDateTime& /*now*/)
 
 // CGameSJ_SiegePeriod::vf09 (chunk 109): the kind byte of the update message goes to every
 // player (0x385F {kind}); kind 2 starts the siege (CSiegeFortressMgr::OnSiegeStarted). Without a
-// message the log "ScheduleJob : Msg is NULL - Update(State) %s(Define)". al: the broadcast's /
-// OnSiegeStarted's / the log's (the caller ignores it).
+// message the log "ScheduleJob : Msg is NULL - Update(State) %s(Define)".
 void CGameSJ_SiegePeriod::OnUpdateMsg(CMsg* pMsg, DWORD /*dwArg2*/)
 {
     if (!pMsg)

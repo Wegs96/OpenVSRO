@@ -38,7 +38,7 @@ typedef std::multimap<DWORD, const BYTE*> RefByIDMultiMap;
 typedef std::vector<const BYTE*> RefVector;
 
 template <class T>
-inline T& RefData_Member(CGameReferenceData* pRef, DWORD dwOffset)
+inline T& RefData_Member(CReferenceData* pRef, DWORD dwOffset)
 {
     return *(T*)((BYTE*)pRef + dwOffset);
 }
@@ -59,10 +59,9 @@ inline BOOL IsSameString(const char* psz1, const char* psz2, DWORD dwFlags)
 }  // namespace
 
 // sub_63BBC0
-BOOL GameReferenceData_IsFortressRequestNPC(CGameReferenceData* pRef, DWORD dwFortressID,
-                                            const std::string& strName)
+BOOL CReferenceData::IsFortressRequestNPC(DWORD dwFortressID, const std::string& strName)
 {
-    RefVector& vec = RefData_Member<RefVector>(pRef, 0x9FC);
+    RefVector& vec = reinterpret_cast<RefVector&>(m_vecSiegeFortress);
     RefVector::iterator itEnd = vec.end();
     for (RefVector::iterator it = vec.begin(); it != itEnd; ++it)
     {
@@ -77,10 +76,9 @@ BOOL GameReferenceData_IsFortressRequestNPC(CGameReferenceData* pRef, DWORD dwFo
 }
 
 // sub_63BCA0
-const BYTE* GameReferenceData_FindItemForge(CGameReferenceData* pRef, DWORD dwRefItemID,
-                                            DWORD dwFortressID)
+const BYTE* CReferenceData::FindItemForge(DWORD dwRefItemID, DWORD dwFortressID)
 {
-    RefByIDMultiMap& forges = RefData_Member<RefByIDMultiMap>(pRef, 0xA18);
+    RefByIDMultiMap& forges = reinterpret_cast<RefByIDMultiMap&>(m_mmapSiegeFortressItemForge);
     std::pair<RefByIDMultiMap::iterator, RefByIDMultiMap::iterator> range =
         forges.equal_range(dwFortressID);
     for (RefByIDMultiMap::iterator it = range.first; it != range.second; ++it)
@@ -92,9 +90,9 @@ const BYTE* GameReferenceData_FindItemForge(CGameReferenceData* pRef, DWORD dwRe
 }
 
 // sub_63C1B0
-DWORD GameReferenceData_IsSiegeBlessBuff(CGameReferenceData* pRef, DWORD dwRefBuffID)
+DWORD CReferenceData::IsSiegeBlessBuff(DWORD dwRefBuffID)
 {
-    RefByIDMap& buffs = RefData_Member<RefByIDMap>(pRef, 0xA5C);
+    RefByIDMap& buffs = reinterpret_cast<RefByIDMap&>(m_mapSiegeBlessBuff);
     for (RefByIDMap::iterator it = buffs.begin(); it != buffs.end(); ++it)
     {
         if (*(const DWORD*)(it->second + 0xC) == dwRefBuffID)
@@ -129,7 +127,7 @@ int CEVENTHandler::Handle(CGameEventArg* /*pArg*/)
     return 2;
 }
 
-// sub_63CCB0 (chunk 95). eax: Unlink's result; the callers ignore it.
+// sub_63CCB0 (chunk 95).
 void CEVENTHandler::Unlink()
 {
     m_pList->Unlink(this, 1);
@@ -177,7 +175,7 @@ CEventHandlers::~CEventHandlers()
     Clear();
 }
 
-// sub_63CF70 (handlers in eax). eax: the kind counter (3); no caller reads it.
+// sub_63CF70 (handlers in eax).
 void CEventHandlers::Clear()
 {
     m_mapLink.RemoveAll();

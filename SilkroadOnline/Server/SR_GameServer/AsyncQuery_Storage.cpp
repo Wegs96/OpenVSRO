@@ -183,9 +183,23 @@ void CGItem::ClearRecordDirty(unsigned int nGroup)
     ((CGObjPC*)this)->ClearRecordDirty(nGroup);
 }
 
-CGStorage* CGObjPC::GetStorage(DWORD dwOffset)
+// The storage of the kind (GOBJ_STORAGE_*; the binary adds the kind to the object as an
+// offset). A pet has only the inventory.
+CGStorage* CGObjPC::GetStorage(DWORD dwKind)
 {
-    return GObjChar_GetStorage((CGObjChar*)this, dwOffset);
+    switch (dwKind)
+    {
+    case GOBJ_STORAGE_INVENTORY:
+        return &m_Inventory;
+    case GOBJ_STORAGE_AVATAR:
+        return &m_AvatarInventory;
+    case GOBJ_STORAGE_CHEST:
+        return &m_Chest;
+    case GOBJ_STORAGE_GUILD_CHEST:
+        return &m_GuildChest;
+    }
+    BSAssertFail();
+    return NULL;
 }
 
 AQ_JOB_POOL(AQ_StorageUpdater);
@@ -1017,8 +1031,9 @@ BOOL AQ_StorageUpdater::BuildChestMove(CGObjPC* pPC)
         }
         else
         {
-            // BUG(GS-260): after the assert the statement buffer is queued without being written.
+            // Refused after the assert (the binary queues the statement buffer unwritten).
             BSAssertFail();
+            return FALSE;
         }
         m_listQuery.push_back(std::string(szSql));
         return TRUE;
@@ -1692,7 +1707,7 @@ bool AQ_StorageUpdater::OnComplete()
             case 0:
             case 16:
                 if (m_Update.m_byMoveType == 2)
-                    pStorage = GObjChar_GetStorage(pOwner, GOBJ_STORAGE_INVENTORY);
+                    pStorage = &pOwner->m_Inventory;
                 break;
             case 6:
             case 14:
@@ -1701,7 +1716,7 @@ bool AQ_StorageUpdater::OnComplete()
             case 28:
             case 34:
             case 42:
-                pStorage = GObjChar_GetStorage(pOwner, GOBJ_STORAGE_INVENTORY);
+                pStorage = &pOwner->m_Inventory;
                 break;
             case 1:
             case 29:
@@ -1710,14 +1725,14 @@ bool AQ_StorageUpdater::OnComplete()
                 {
                     if (!GObj_Cast(pOwner)->IsPC())
                         BSAssertFail();
-                    pStorage = GObjChar_GetStorage(pOwner, GOBJ_STORAGE_CHEST);
+                    pStorage = static_cast<CGObjPC*>(pOwner)->GetStorage(GOBJ_STORAGE_CHEST);
                 }
                 break;
             }
             if (pStorage && !SetItemDBID(pStorage))
             {
-                // BUG(GS-261): the query owner is disconnected without a check that it exists.
-                pPC->Disconnect(4);
+                if (pPC)
+                    pPC->Disconnect(4);
                 if (GObj_Cast(pOwner)->IsPC())
                     ((CGObjPC*)pOwner)->Disconnect(4);
             }
@@ -1981,27 +1996,27 @@ void AQ_StorageExpander::OnUnpost()
 // ---------------------------------------------------------------------------------------------
 // The package order of an update
 
-WORD PackageOrder_GetStockQuantity(const BYTE* pOrder)
+// sub_459DB0
+WORD CPackageItem::GetStockShopGroupID() const
 {
-    if (!*(const BYTE* const*)(pOrder + 0x18))
+    if (!m_pRecord18)
         BSAssertFail();
-    const std::string& strCodeName =
-        *(const std::string*)(*(const BYTE* const*)(pOrder + 0x18) + 0x20);
-    const BYTE* pPackage = *(const BYTE* const*)(pOrder + 0x04);
+    const std::string& strCodeName = GetStockRecord()->RefShopGroupCodeName;
     // sub_462880 is the game server's copy of CReferenceData::FindShopGroup (the reference data of the
     // game server starts with the CReferenceData members: the map +0x1F0).
-    RefShopGroup* pShopGroup = (reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData()))->FindShopGroup(strCodeName,
-        *(const int*)(pPackage + 0x04));
+    RefShopGroup* pShopGroup = (GetSingleton_CGameReferenceData())->FindShopGroup(strCodeName,
+        (int)m_pRef->Country);
     if (!pShopGroup)
         BSAssertFail();
     return pShopGroup->ID;
 }
 
-DWORD PackageOrder_GetValue(const BYTE* pOrder)
+// sub_459E00
+DWORD CPackageItem::GetRefID() const
 {
-    if (!*(const BYTE* const*)(pOrder + 0x04))
+    if (!m_pRef)
         BSAssertFail();
-    return *(const DWORD*)(*(const BYTE* const*)(pOrder + 0x04) + 0x08);
+    return m_pRef->ID;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2070,10 +2085,10 @@ BOOL AQ_StorageUpdaterForPacakageItem::Init(STORAGE_UPDATE* pUpdate)
         m_dwJID = GObj_Cast(pPC)->GetJID();
         m_dwCharID = pPC->GetCharID();
         m_dwOwnerID = GObj_GetObjectID(pOwner);
-        const BYTE* pOrder = (const BYTE*)(DWORD_PTR)m_Update.m_dwPackageOrder;
+        const CPackageItem* pOrder = (const CPackageItem*)(DWORD_PTR)m_Update.m_dwPackageOrder;
         if (!pOrder)
             BSAssertFail();
-        const RefPrice& price = StorageUpdate_GetPrice(m_Update);
+        const RefPrice& price = m_Update.GetPrice();
         __int64 nSilk = price.GetSilkCost();
         __int64 nGold = pPC->GetRecord()->RemainGold;
         if (nGold < 0 || price.aCost[1] < 0 || price.aCost[2] < 0 || nSilk < 0 ||
@@ -2084,10 +2099,10 @@ BOOL AQ_StorageUpdaterForPacakageItem::Init(STORAGE_UPDATE* pUpdate)
         DWORD dwMask = price.dwMask;
         const char* pszName = pPC->GetName2();
         HRESULT hr;
-        if (*(const DWORD*)(pOrder + 0x18))
+        if (pOrder->m_pRecord18)
         {
-            DWORD dwValue = PackageOrder_GetValue(pOrder);
-            WORD wStock = PackageOrder_GetStockQuantity(pOrder);
+            DWORD dwValue = pOrder->GetRefID();
+            WORD wStock = pOrder->GetStockShopGroupID();
             hr = StringCchPrintfA(szSql, STORAGE_SQL_SIZE,
                                   "{CALL _STRG_ADD_PACKAGEITEM_WITH_STOCKQUANTITY "
                                   "(%d,%d,%d,%d,%d,%d,%I64d,%d,%d,%d,%d,'%s')}",
@@ -2097,7 +2112,7 @@ BOOL AQ_StorageUpdaterForPacakageItem::Init(STORAGE_UPDATE* pUpdate)
         }
         else
         {
-            DWORD dwValue = PackageOrder_GetValue(pOrder);
+            DWORD dwValue = pOrder->GetRefID();
             hr = StringCchPrintfA(szSql, STORAGE_SQL_SIZE,
                                   "{CALL _STRG_ADD_PACKAGEITEM "
                                   "(%d,%d,%d,%d,%d,%I64d,%d,%d,%d,%d,'%s')}",
@@ -2227,8 +2242,7 @@ bool AQ_StorageUpdaterForPacakageItem::Execute()
     for (RowVector::iterator it = m_vecItems.begin(); it != m_vecItems.end(); ++it)
     {
         PACKAGE_ITEM_ROW* pRow = *it;
-        CGItem* pItem = (GObjChar_GetStorage((CGObjChar*)pOwner,
-                                                             GOBJ_STORAGE_INVENTORY))->GetItem((int)pRow->dwSlot);
+        CGItem* pItem = pOwner->m_Inventory.GetItem((int)pRow->dwSlot);
         if (!pItem)
         {
             nLine = 2977;
@@ -2293,7 +2307,7 @@ bool AQ_StorageUpdaterForPacakageItem::OnComplete()
         pPC->OnAsyncQueryResult((DWORD)this, TRUE);
         return true;
     }
-    const RefPrice& price = StorageUpdate_GetPrice(m_Update);
+    const RefPrice& price = m_Update.GetPrice();
     DWORD dwMask = price.dwMask;
     RefPrice::GetCurrencyTypeTable();
     if (dwMask & 8)

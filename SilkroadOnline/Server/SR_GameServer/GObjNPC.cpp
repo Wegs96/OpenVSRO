@@ -3,7 +3,9 @@
 #include <string.h>
 
 #include "BSLib/BSDebug.h"
+#include "BSNet/IBSNet.h"
 #include "BSNet/Msg.h"
+#include "Common/Framework/MassiveMsg.h"
 #include "SR_GameServer/CmdSrcNet.h"
 #include "SR_GameServer/GItemEquip.h"
 #include "ServerCommon/ByteStream.h"
@@ -29,6 +31,7 @@
 #include "SR_GameServer/Party.h"
 #include "SR_GameServer/SiegeFortressMgr.h"
 #include "SR_GameServer/AITactics.h"
+#include "SR_GameServer/GObjCOS.h"                // CGObjCOS::GetOwner
 
 // The slots of CGObjNPC in the GS30 range (0x4C3F60 .. 0x4C4BE0): the death of an NPC (slot
 // 311), the drop of its inventory (398), the experience of its damage map (399) and the chat by
@@ -276,7 +279,7 @@ void CGObjNPC::RegenerateHPMP()
 
 // sub_4C48D0 / sub_4C4940: one body each for CGObjNPC and CGObjPC (slots 169 / 170 of both
 // vftables; the linker folded the identical code).
-static BOOL ChattingByProxy_Body(CGObjChar* pChar, DWORD dwText)
+BOOL CGObjChar::SendProxyChat(DWORD dwText)
 {
     const std::string* pText = (const std::string*)dwText;
     if (pText->size())
@@ -284,15 +287,16 @@ static BOOL ChattingByProxy_Body(CGObjChar* pChar, DWORD dwText)
         CMsg* pMsg = GameMsg_Alloc(0x3026);                             // sub_430A00
         BYTE byKind = 13;
         pMsg->WriteBytes(&byKind, 1);
-        pMsg->WriteBytes(&pChar->m_dwGameID, 4);
+        pMsg->WriteBytes(&m_dwGameID, 4);
         *pMsg << pText->c_str();
-        CGObj::SendToRegion(pChar, pMsg);                                  // sub_484D90
+        CGObj::SendToRegion(this, pMsg);                                  // sub_484D90
     }
-    // The original leaves eax (no caller reads it).
+    // The original leaves eax; no caller of slots 169 / 170 (ChattingByProxy / ChattingByProxyArg)
+    // reads it.
     return 0;
 }
 
-static BOOL ChattingByProxyArg_Body(CGObjChar* pChar, DWORD dwText, DWORD dwArgs)
+BOOL CGObjChar::SendProxyChatArgs(DWORD dwText, DWORD dwArgs)
 {
     const std::string* pText = (const std::string*)dwText;
     const std::vector<GOBJ_PROXY_CHAT_ARG>& vecArg =
@@ -303,7 +307,7 @@ static BOOL ChattingByProxyArg_Body(CGObjChar* pChar, DWORD dwText, DWORD dwArgs
     CMsg* pMsg = GameMsg_Alloc(0x3026);
     BYTE byValue = 15;
     pMsg->WriteBytes(&byValue, 1);
-    pMsg->WriteBytes(&pChar->m_dwGameID, 4);
+    pMsg->WriteBytes(&m_dwGameID, 4);
     *pMsg << pText->c_str();
     byValue = (BYTE)vecArg.size();
     pMsg->WriteBytes(&byValue, 1);
@@ -350,35 +354,35 @@ static BOOL ChattingByProxyArg_Body(CGObjChar* pChar, DWORD dwText, DWORD dwArgs
             *pMsg << it->strValue;
             break;
         default:
-            // BUG(GS-591): an unknown kind asserts and returns; the message is never sent nor
-            // released.
+            // An unknown kind asserts and returns; the message is released (the binary leaks it).
             BSAssertFail();
+            g_pBSNet->ReleaseMsg(pMsg);
             return 0;
         }
     }
-    CGObj::SendToRegion(pChar, pMsg);
+    CGObj::SendToRegion(this, pMsg);
     return 0;
 }
 
 BOOL CGObjNPC::ChattingByProxy(DWORD dwText)
 {
-    return ChattingByProxy_Body(this, dwText);
+    return SendProxyChat(dwText);
 }
 
 BOOL CGObjNPC::ChattingByProxyArg(DWORD dwText, DWORD dwArgs)
 {
-    return ChattingByProxyArg_Body(this, dwText, dwArgs);
+    return SendProxyChatArgs(dwText, dwArgs);
 }
 
 // CGObjPC slots 169 / 170: the same bodies (0x4C48D0 / 0x4C4940).
 BOOL CGObjPC::ChattingByProxy(DWORD dwText)
 {
-    return ChattingByProxy_Body(this, dwText);
+    return SendProxyChat(dwText);
 }
 
 BOOL CGObjPC::ChattingByProxyArg(DWORD dwText, DWORD dwArgs)
 {
-    return ChattingByProxyArg_Body(this, dwText, dwArgs);
+    return SendProxyChatArgs(dwText, dwArgs);
 }
 
 void CGObjNPC::OnDeath(DWORD dwArg1)
@@ -475,7 +479,7 @@ CGObjChar* CGObjNPC::DistributeExp(DWORD dwArg)
         if (!pChar)
             continue;
         if (pChar->IsCOS())
-            pChar = GObjCOS_GetOwner(pChar);                            // +0x1CD8
+            pChar = static_cast<CGObjCOS*>(pChar)->GetOwner();
         if (!pChar || !pChar->IsPC())
             continue;
         const BYTE* pParty = static_cast<CGObjPC*>(pChar)->GetParty();

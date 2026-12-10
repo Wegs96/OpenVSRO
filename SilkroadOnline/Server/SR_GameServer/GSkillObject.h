@@ -12,8 +12,13 @@
 
 class CByteStream;
 class CGObjChar;
-class CSkillData;
-class CSkillAction;
+struct RefSkill;
+namespace Skill
+{
+struct sSkillActor;
+struct sSkillActorData;
+struct sSkillPreEngageData;
+}
 class CGSkillObject;
 
 // GSkillObject.cpp: the skill object (CGSkillObject), the object a skill leaves on the ground
@@ -23,6 +28,7 @@ class CGSkillObject;
 
 // The skill objects are linked in CClassLink<CGSkillObject> (0xC825D8 .. 0xC825EC); its Unlink
 // (sub_48DCD0) asserts that the list has a head.
+// The specialisation precedes the CClassLink<> member, so every Unlink instantiation sees it.
 template <>
 struct CClassLinkTraits<CGSkillObject>
 {
@@ -60,6 +66,8 @@ C_ASSERT(sizeof(SKILLOBJ_TARGET) == 8);
 // CGSkillObject (vftable 0xAE8804, 300 slots; CBase vftable 0xAE8CB8, 0x190 bytes). Pool
 // g_SkillObjectPool; its getter GObjPool_New5_2 (sub_48C950, GObjFactory.h) is defined in
 // GSkillObject.cpp.
+
+struct SKILL_AREA;
 
 class CGSkillObject : public CGObj
 {
@@ -100,10 +108,13 @@ protected:
     // sub_48D9B0 (object in esi): fires the attack on the collected targets, then clears them.
     void FireAttack();
 
+    // The area of the skill (its efr3 parameter block).
+    const SKILL_AREA* GetArea() const;                      // rewrite helper
+
 public:
     CClassLink<CGSkillObject>   m_Link;             // +14C
     DWORD               m_dwSkillID;                // +15C
-    CSkillData*         m_pSkill;                   // +160
+    RefSkill*         m_pSkill;                   // +160
     DWORD               m_dwLastUpdate;             // +164 tick of the last target search
     DWORD               m_dwPartyID;                // +168 of a player caster
     DWORD               m_dwCreateTime;             // +16C tick of slot 212
@@ -114,7 +125,7 @@ public:
     DWORD               m_dwCasterID;               // +178
     BYTE                m_byMode;                   // +17C SKILLOBJ_MODE_*
     BYTE                m_pad17D[3];                // +17D
-    CSkillAction*       m_pAction;                  // +180 the attack (SKILLOBJ_MODE_ATTACK)
+    Skill::sSkillActor*       m_pAction;                  // +180 the attack (SKILLOBJ_MODE_ATTACK)
     std::set<DWORD>     m_setTarget;                // +184 game IDs with the buff (MODE_BUFF)
 };
 
@@ -140,7 +151,7 @@ extern std::vector<void*> g_vecSkillCells;
 void SkillCells_Reserve();
 
 // ---------------------------------------------------------------------------------------------
-// Provided by the skill part (CSkillData, the data of a skill of the reference data map +0x888)
+// Provided by the skill part (RefSkill, the data of a skill of the reference data map +0x888)
 
 // +0x294: the area block of the skill.
 struct SKILL_AREA
@@ -151,6 +162,13 @@ struct SKILL_AREA
     DWORD   dwMaxCount;     // +0C 0: any number of targets
     DWORD   dw10;           // +10
     DWORD   dwFlags;        // +14 SKILL_AREA_*
+    inline double GetRadius() const;
+    // The targets of the area (kind +4, asserted above 7; kind 5 also for the area flags 4 / 5
+    // exactly) through g_apfnSkillAreaCollect. The first entry of the list (a character) is the
+    // target, its game ID goes to +0x14 of the block; a player caster remembers the skill ID.
+    // 0x3006 without a skill, else 0.
+    WORD CollectTargets(CGObjChar* pCaster, Skill::sSkillPreEngageData* pTargetBlock, const RefSkill* pSkill,
+                        BYTE byFlag) const;                                 // 0x58CB70
 };
 
 enum
@@ -163,77 +181,15 @@ enum
     SKILL_AREA_20           = 0x20,
 };
 
-inline DWORD SkillData_GetID(const CSkillData* pSkill)
-{
-    return *(const DWORD*)((const BYTE*)pSkill + 4);
-}
-// +0x8C: Action_Overlap.
-inline DWORD SkillData_GetOverlap(const CSkillData* pSkill)
-{
-    return *(const DWORD*)((const BYTE*)pSkill + 0x8C);
-}
-// +0x280: the lifetime (ms) of the skill object, NULL without one.
-inline const DWORD* SkillData_GetDuration(const CSkillData* pSkill)
-{
-    return *(const DWORD* const*)((const BYTE*)pSkill + 0x280);
-}
-// +0x28C: a value of the caster's part of an attack.
-inline DWORD SkillData_Get28C(const CSkillData* pSkill)
-{
-    return *(const DWORD*)((const BYTE*)pSkill + 0x28C);
-}
-inline const SKILL_AREA* SkillData_GetArea(const CSkillData* pSkill)
-{
-    return *(const SKILL_AREA* const*)((const BYTE*)pSkill + 0x294);
-}
-inline DWORD SkillData_Get324(const CSkillData* pSkill)
-{
-    return *(const DWORD*)((const BYTE*)pSkill + 0x324);
-}
-// +0x384: the interval (ms) of the attack, NULL without one.
-inline const DWORD* SkillData_GetInterval(const CSkillData* pSkill)
-{
-    return *(const DWORD* const*)((const BYTE*)pSkill + 0x384);
-}
-inline DWORD SkillData_Get3D0(const CSkillData* pSkill)
-{
-    return *(const DWORD*)((const BYTE*)pSkill + 0x3D0);
-}
-// +0x49C: the trap block (DWORDs +4 .. +C: RefObjIDs of the monsters it catches, 0 ends).
-inline const DWORD* SkillData_GetTrapTargets(const CSkillData* pSkill)
-{
-    return *(const DWORD* const*)((const BYTE*)pSkill + 0x49C);
-}
-// +0x4A0: the object ends after its first hit.
-inline DWORD SkillData_GetOneShot(const CSkillData* pSkill)
-{
-    return *(const DWORD*)((const BYTE*)pSkill + 0x4A0);
-}
-
-// sub_589D20 (skill in eax): SkillGlobal.cpp.
-BOOL SkillData_589D20(const CSkillData* pSkill);
-// SkillData.cpp: sub_5A9E60 (a new skill action), sub_5A9E80 (the pointer in esi: frees the
-// action); GS65: sub_5AA0B0 / sub_5A9AE0 (its target block +0x1C / +0x14 and parameter block +0x20 / +0x18).
-// The heal block of the parameter block +0x70 (sub_5A9DF0): SkillHealData_New (SkillData.h).
-CSkillAction* SkillAction_New();
-void SkillAction_Delete(CSkillAction** ppAction);
-BYTE* SkillTargetBlock_New();
-// sub_5A9AE0 (sTargetHitResult.cpp): a parameter block (Skill::sSkillActorData) from its pool
-// with a new action ID (SkillActionIDPool_Pop), +20 and the in-use byte 1, the counters, the
-// block pointers +50 .. +74 and +78 cleared.
-BYTE* SkillParamBlock_New();
-// sub_5A9B50 (the parameter block back to its pool, the pointer NULL): SkillActorData_Delete
-// (SkillData.h).
-// sub_58CB70: SkillArea_CollectTargets (SkillArea.h). sub_58E5F0 (the attack):
-// SkillAttack_HitTargets (SkillAttack.h); sub_593800: SkillAttack_ApplyHitResult (there too). The
+// sub_58CB70: SKILL_AREA::CollectTargets (SkillArea.h). sub_58E5F0 (the attack):
+// sSkillActorData::HitTargets (SkillAttack.h); sub_593800: sSkillActorData::ApplyHitResult (there too). The
 // results to the region: CGCharSkillBlock::SendSkillResult / SendObjectResult (sub_59B220 /
 // sub_59B2A0, GObjChar.h).
 // GS63: the buffs of a character (its block +0xA30). sub_59EF90 / sub_59DB10 / sub_59E220:
-// CGCharSkillBlock::FindBuff / HasOverlap / AddAction; sub_59EFF0: ends a buff. The heal and the
-// target relations of the area flags 8, 4 and 0x20 (sub_5A09F0, sub_5A1AD0, sub_5A1B70,
-// sub_5A1BB0) are CGCharSkillBlock::ApplyHeal / IsAttackableTarget / IsPartyMember /
+// CGCharSkillBlock::FindBuff / HasOverlap / AddAction; sub_59EFF0: Skill::sSkillActor::End. The
+// heal and the target relations of the area flags 8, 4 and 0x20 (sub_5A09F0, sub_5A1AD0,
+// sub_5A1B70, sub_5A1BB0) are CGCharSkillBlock::ApplyHeal / IsAttackableTarget / IsPartyMember /
 // IsOwnGuildSiegeObject (GObjChar.h).
-void Buff_End(void* pBuff, int nReason);
 
 // ---------------------------------------------------------------------------------------------
 // CMap::CollectCells: Map.cpp; provided by GS47 (the region cells)
@@ -249,8 +205,3 @@ void Buff_End(void* pBuff, int nReason);
 // GObjChar_CheckAttackable: CGObjChar::CheckAttackable (slot 393, 0x4AA640; LINKGAP pass 3).
 // GObjChar_Slot405: slot 405 of a siege struct (CGObjSiegeStruct::GetState) / siege object
 // (CGObjSiegeObject::GetOwnerLevel) by the callers' type tests (LINKGAP pass 3).
-// The object +0x188 of a monster (its owner's game ID at +0xBC), NULL without one.
-inline const BYTE* GObjMonster_Get188(CGObjChar* pMonster)
-{
-    return *(const BYTE* const*)((const BYTE*)pMonster + 0x188);
-}

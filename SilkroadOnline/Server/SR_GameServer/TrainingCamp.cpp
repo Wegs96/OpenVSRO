@@ -18,7 +18,7 @@
 #include "SR_GameServer/GObjRelationMgr.h"
 #include "SR_GameServer/GameServerExtern.h"    // CMainProcess::SendToShardManager
 #include "SR_GameServer/ZoeZoeRnd.h"
-#include "SR_GameServer/GItemMonsterCapsule.h" // GameReferenceData_FindSkillByCodeName
+#include "SR_GameServer/GItemMonsterCapsule.h" // CReferenceData::FindSkillByCodeName
 #include "SR_GameServer/Guild.h"
 #include "SR_GameServer/GObjPC.h"
 #include "SR_GameServer/GObjPCTokenMap.h"      // Timestamp_GetSpanToNow
@@ -38,10 +38,9 @@
 #include "SR_GameServer/GameExtern.h"          // GetSingleton_CGuildManager
 #include "SR_GameServer/GameWorldExtern.h"     // CGame::FindPCByName
 #include "SR_GameServer/GItemExpendable.h"     // CGObjPC::RegisterTimedJob
-#include "SR_GameServer/TJ_PenaltyKeeper.h"
 #include "SR_GameServer/TJ_PremiumKeeper.h"
-#include "SR_GameServer/TJ_CharParamKeeper.h"
-#include "SR_GameServer/TradeMgr.h"            // Trs_PostWaitResponse
+#include "SR_GameServer/TimedJobManager.h"
+#include "SR_GameServer/TradeMgr.h"            // trs_wait_response::Post
 #include "SR_GameServer/AgentMsg.h"            // CAgentMsg
 #include "SR_GameServer/Object/GObjPC_MsgHandler.h"        // CGuildManager::CheckAllianceInvite
 #include "SR_GameServer/Vote.h"
@@ -126,14 +125,14 @@ inline void Msg_WriteByte(CMsg* pMsg, BYTE byValue)
     pMsg->WriteBytes(&byValue, 1);
 }
 
-// The skill of an honor buff code: the skill (CSkillData) of the code name, NULL when the code
+// The skill of an honor buff code: the skill (RefSkill) of the code name, NULL when the code
 // is unknown or the entry holds none.
-const CSkillData* FindHonorBuffSkill(const std::string& strCode)
+const RefSkill* FindHonorBuffSkill(const std::string& strCode)
 {
-    // The map find (sub_4956E0) of GameReferenceData_FindSkillByCodeName, inlined here.
+    // The map find (sub_4956E0) of CReferenceData::FindSkillByCodeName, inlined here.
     const RefSkill* pSkill =
-        GameReferenceData_FindSkillByCodeName(GetSingleton_CGameReferenceData(), strCode);
-    return reinterpret_cast<const CSkillData*>(pSkill);
+        GetSingleton_CGameReferenceData()->FindSkillByCodeName(strCode);
+    return pSkill;
 }
 
 // The member keeps the player's world / layer, region and truncated position.
@@ -143,7 +142,7 @@ void StoreMemberPosition(TrainingCampMember* pMember, CGObjPC* pPC)
     float x = pPos->x;
     float y = pPos->y;
     float z = pPos->z;
-    WORD wRegionID = GObj_GetRegionID(pPC);
+    WORD wRegionID = GObj_Cast(pPC)->m_WorldContext.m_wRegionID;
     GOBJ_POSITION pos;
     pMember->m_dw08 = *(DWORD*)GObj_Cast(pPC)->GetWorldID(&pos);
     pMember->m_aw0C[0] = wRegionID;
@@ -243,7 +242,7 @@ std::string g_astrTrainingCampHonorBuffSkill[TRAINING_CAMP_HONOR_BUFF_COUNT] =
 };
 
 // sub_5DE6C0: the camp ID by sub_5E4390 as in SendChat.
-BYTE CTrainingCamp::SendMemberChanged(CTrainingCampCommon* pCamp, DWORD dwCharID, int nKind,
+void CTrainingCamp::SendMemberChanged(CTrainingCampCommon* pCamp, DWORD dwCharID, int nKind,
                                       DWORD dwValue)
 {
     CMsg* pMsg = g_pBSNet->AllocMsg(FALSE);
@@ -256,7 +255,7 @@ BYTE CTrainingCamp::SendMemberChanged(CTrainingCampCommon* pCamp, DWORD dwCharID
     pMsg->WriteBytes(&dwCharID, 4);
     pMsg->WriteBytes(&byKind, 1);
     pMsg->WriteBytes(&dwValue, 4);
-    return (BYTE)CMainProcess::SendToShardManager(pMsg);
+    CMainProcess::SendToShardManager(pMsg);
 }
 
 // sub_5DE760: the camp ID is read by the guild's sub_5E4390 (the record at +4, its ID +0x18).
@@ -682,7 +681,7 @@ WORD CTrainingCampManager::Invite(CGObjPC* pTarget, CGObjPC* pPC, CTrainingCampC
 {
     CLogBuilder* pLog = GetSingleton_CLogBuilder();
     pLog->LogChar(pTarget->GetCharName(), pPC, 107, 0, 0);
-    if (Trs_PostWaitResponse(9, 0, pTarget, pPC->m_dwGameID, pCamp->GetID(), 0, 0, 0) != 1)
+    if (trs_wait_response::Post(9, 0, pTarget, pPC->m_dwGameID, pCamp->GetID(), 0, 0, 0) != 1)
         return 2;
     return 1;
 }
@@ -771,12 +770,12 @@ BYTE CTrainingCamp::EngageHonorBuffs(CGObjPC* pPC)
     for (int i = TRAINING_CAMP_HONOR_BUFF_COUNT - 1; i >= 0; --i)
     {
         const std::string& strCode = g_astrTrainingCampHonorBuffSkill[i];
-        const CSkillData* pSkill = FindHonorBuffSkill(strCode);
+        const RefSkill* pSkill = FindHonorBuffSkill(strCode);
         if (pSkill)
         {
             if (!pPC->m_SkillBlock.UseSkill(pSkill, 0, 0))
             {
-                const RefSkill* pRef = reinterpret_cast<const RefSkill*>(pSkill);
+                const RefSkill* pRef = pSkill;
                 LogPrintf(0x2000001, "EngageBuffSkill Failed (%s)", pRef->Basic_Code.c_str());
             }
         }
@@ -893,8 +892,8 @@ void CTrainingCamp::OnMemberValueChanged(CMsg* pMsg)
         break;
     }
     default:
-        // BUG(GS-1751): the notification is neither sent nor freed.
         BSAssertFail();
+        g_pBSNet->ReleaseMsg(pNotify);
         return;
     }
     BroadcastToLocalMember(pNotify, 0);
@@ -1104,8 +1103,11 @@ BOOL CTrainingCampManager::PostHonorRankQuery()
             BSAssertFail();
         else if (pMain->PostJobToTask(pJob, pTask))
             return TRUE;
+        else
+            pJob = NULL;                        // PostJobToTask released it
     }
-    pJob->ReturnToPool();
+    if (pJob)
+        pJob->ReturnToPool();
     LogPrintf(0x1000000, "Failed TO Post AQ_TrainingCamp!");
     return FALSE;
 }
@@ -1202,8 +1204,10 @@ BOOL CTrainingCampManager::OnSaveUpBuffChanged(DWORD dwCharID, BYTE byKind)
         if (pJob->Init(CAMP_QUERY_SAVE_UP_BUFF, dwCharID, 0, byKind, &strPoint, -1))
         {
             CTask* pTask = GetSingleton_CMainProcess()->m_apOverlapTask[1];
-            if (pTask && GetSingleton_CMainProcess()->PostJobToTask(pJob, pTask))
+            if (GetSingleton_CMainProcess()->PostJobToTask(pJob, pTask))
                 bPosted = TRUE;
+            else
+                pJob = NULL;                    // PostJobToTask released it
         }
         if (!bPosted)
             BSAssertFail();
@@ -1410,13 +1414,13 @@ void CTrainingCamp::NotifyDisbanded()
 }
 
 // sub_5DCE80
-BYTE CTrainingCamp::OnMemberMoved(CGObjPC* pPC)
+void CTrainingCamp::OnMemberMoved(CGObjPC* pPC)
 {
     if (!pPC)
-        return 0;
+        return;
     TrainingCampMember* pMember = FindMember((DWORD)GObj_Cast(pPC)->GetID64());
     if (!pMember)
-        return 0;
+        return;
     StoreMemberPosition(pMember, pPC);
     BroadcastMemberPosition(pMember);
     CMsg* pMsg = g_pBSNet->AllocMsg(FALSE);
@@ -1428,7 +1432,7 @@ BYTE CTrainingCamp::OnMemberMoved(CGObjPC* pPC)
     pMsg->WriteBytes(&dwCampID, 4);
     pMsg->WriteBytes(&dwCharID, 4);
     WriteMemberPosition(pMsg, pMember);
-    return (BYTE)CMainProcess::SendToShardManager(pMsg);
+    CMainProcess::SendToShardManager(pMsg);
 }
 
 // sub_5DE340
@@ -2087,7 +2091,7 @@ namespace
 const unsigned int TABLE_TRAINING_CAMP_MEMBER = 0x17;
 
 // sub_5E2E10 (packet in eax, record in edi): the counterpart of
-// TrainingCampMemberRecord_WriteToMsg. ax: the last read's leftover (the callers ignore it).
+// TrainingCampMemberRecord_WriteToMsg.
 void TrainingCampMemberRecord_ReadFromMsg(CMsg* pMsg, CInstanceTrainingCampMember* pRecord)
 {
     *pMsg >> pRecord->CampID;
@@ -2167,7 +2171,7 @@ void CTrainingCampManager::OnMemberJoinedMsg(CMsg* pMsg)
 }
 
 // sub_5E0190 (packet in eax, manager in ecx; CGame's 0x3C80): the kind BYTE, then the handler;
-// every kind skips the rest of the packet afterwards. al: a leftover (the caller ignores it).
+// every kind skips the rest of the packet afterwards.
 void CTrainingCampManager::OnShardMsg(CMsg* pMsg)
 {
     BYTE byKind;
@@ -2315,8 +2319,10 @@ int CTrainingCampManager::UpdateExpBuff(CGObjPC* pPC, DWORD dwCharID, BYTE byKin
         if (pJob->Init(CAMP_QUERY_EXP_BUFF, dwCharID, dwDonorCharID, byKind, &strValue, nValue))
         {
             CTask* pTask = GetSingleton_CMainProcess()->m_apOverlapTask[1];
-            if (pTask && GetSingleton_CMainProcess()->PostJobToTask(pJob, pTask))
+            if (GetSingleton_CMainProcess()->PostJobToTask(pJob, pTask))
                 bPosted = TRUE;
+            else
+                pJob = NULL;                    // PostJobToTask released it
         }
         if (!bPosted)
             BSAssertFail();
@@ -2351,7 +2357,7 @@ void CTrainingCamp::RefreshLeaderHonorBuffs()
 
 // sub_5DD830 (camp in eax, rank pushed; UpdateHonorRanks): a new honor rank goes into the record
 // (dirty group 2), the leader's honor buffs follow it and the local members get 0x3C80 {12,
-// rank}. eax: the broadcast's result or the record (the callers ignore it).
+// rank}.
 void CTrainingCamp::SetHonorRank(BYTE byRank)
 {
     CInstanceTrainingCamp* pRecord = m_pCamp;
@@ -2370,7 +2376,7 @@ void CTrainingCamp::SetHonorRank(BYTE byRank)
 // (GetRank below 5) are collected; every record sets its rank on its camp (a camp in the
 // collection only when its rank changes, then it leaves the collection; another one by the
 // map +0x14 when its ID is not 0); the camps left in the collection lose their rank (5). The
-// checked iterators are walked as plain iterators. eax: the collection's destructor (ignored).
+// checked iterators are walked as plain iterators.
 void CTrainingCampManager::UpdateHonorRanks(CDBRecordList* pList)
 {
     std::map<DWORD, CTrainingCampCommon*> mapRanked;
@@ -2452,7 +2458,7 @@ void CTrainingCampManager::OnQueryCompleted(AQ_TrainingCampQuery* pJob)
             if (!pRank)
                 continue;
             CTrainingCampCommon* pCamp =
-                (CTrainingCampCommon*)Map14_GetAtLowerBound(this, (DWORD)pRank->CampID);
+                (CTrainingCampCommon*)FindCampByID((DWORD)pRank->CampID);
             if (pCamp)
             {
                 static_cast<CTrainingCamp*>(pCamp)->WriteRankingEntry(

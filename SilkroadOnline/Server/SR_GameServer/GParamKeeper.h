@@ -217,28 +217,11 @@ C_ASSERT(FIELD_OFFSET(CParam, m_mapLink) == 0x30);
 
 C_ASSERT(sizeof(CParam) == 0x3C);
 
-// The register-convention entry points the other parts call (the block is CGObjChar +0x1EC).
-// sub_4B3570 (block in edi): drops the modifier of the parameter (asserted below 0x200).
-void ParamBlock_Remove(void* pBlock, WORD wParam, int nKind);
-
 // sub_4B3740: CGObjChar::GetRefParam, declared in GObjExtern.h.
 
-// sub_4B3510 (ID in edi, keeper in esi; GItemEquip.cpp, GCharAbnormalStatusMgr.cpp): an entry
-// of the parameter keeper (nMode 0 .. 3; pSource the key: the item, NULL or a small constant).
-void ParamKeeper_SetEntry(int nID, void* pKeeper, int nMode, void* pSource, float fValue);
-
-// sub_4B3830 (ID in ax, keeper in ecx; CParamKeeper::GetBaseModifier): the base modifier of
-// the key, 0 without the parameter.
-float ParamKeeper_GetBaseModifier(WORD wID, BYTE* pKeeper, void* pKey);
 
 // ---------------------------------------------------------------------------------------------
 // Provided by GS34 .. GS37 (CGObjChar): the calls of the keeper into its owner.
-
-// Forwarders to CGObjChar::UpdateSpeed / SendCharStats (slots 314 / 334, +0x4E8 / +0x538) for
-// the inline GStorageOP_UpdateRentItems (GStorageOPPool.h), which cannot see CGObjChar; GObjChar.cpp.
-void GObjChar_UpdateSpeed(CGObjChar* pChar);
-
-void GObjChar_SendCharStats(CGObjChar* pChar);
 
 class CGItem;
 
@@ -251,19 +234,6 @@ struct STORAGE_UPDATE;
 // InventoryOp.cpp: the inventory operations of a storage update that lie before GParamKeeper.cpp
 // (0x4B2450 .. 0x4B2AB0): moving inside a storage, a free slot for an item, the pick up and the
 // drop of an item. The results are the error codes of the storage packets (1: done).
-
-// sub_4B2450 (update in edi, storage pushed; sub_523860, sub_523EC0, sub_5248A0, sub_526F20):
-// moves the count of the update from slot +3 to slot +4: a move into an empty slot, a split, a
-// merge into a stack of the same item or a swap (+1 the kind: 0 move, 1 merge, 2 split, 3
-// swap).
-WORD InventoryOp_MoveItem(STORAGE_UPDATE* pUpdate, CGStorage* pStorage);
-
-// sub_4B29A0 (item in edi; player, update pushed; CGObjCOS_Pet::vf386, sub_526090): the item
-// goes into the inventory (gold to the price block, slot 0xFE).
-WORD InventoryOp_PickItem(CGItem* pItem, CGObjPC* pPC, STORAGE_UPDATE* pUpdate);
-
-// sub_4B2AB0 (__stdcall; sub_5264E0): the item of slot +3 drops to the player's place.
-WORD InventoryOp_DropItem(CGObjPC* pPC, STORAGE_UPDATE* pUpdate);
 
 // ---------------------------------------------------------------------------------------------
 // sub_4B80F0 .. sub_4B8670 (the CGStorage calls into the operations, GS28): GStorageOP.h.

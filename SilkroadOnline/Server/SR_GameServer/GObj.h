@@ -19,7 +19,9 @@
 #include "SR_GameServer/GObjEventHandler.h"      // CGObjEventHandler (inline owner setter)
 #include "BSLib/SingletonT.h"
 
-class CGameReferenceData;
+class CReferenceData;
+
+class CRegion;
 
 class CGObj;
 
@@ -28,7 +30,7 @@ class CMsg;
 // The gates and teleports the game builds for its instance worlds (Chin's tomb, the temple):
 // the description of a spawned structure and the reference parameters of its gates.
 
-class CGameReferenceData;
+class CGObj;
 
 // A point of a spawn description (0x1C bytes). In a gate (GAME_GATE) dw00 is the world /
 // instance DWORD of the gate; in the point list of a description dw00 is the kind (2: a
@@ -43,40 +45,44 @@ struct GAME_POINT
     float   x;              // +10
     float   y;              // +14
     float   z;              // +18
+
+    // sub_4864B0: valid by its kind: kind 0 (the return point of the object), 1 with a record
+    // (+4), 2 with a region; any other kind is not.
+    BOOL IsValid() const;                                                   // 0x4864B0
+    // sub_4864E0: the target of the point: kind 0 the teleport point of the object
+    // (CGObjChar::GetReturnPointA, its result not tested), 1 the point record (+4,
+    // AJ_POINT_RECORD::Get48), 2 the point itself. For the kinds 0 and 1 pwWorld gets the world
+    // and the instance 1; any other kind asserts (0).
+    BOOL GetTarget(Vector3* pPos, WORD* pwRegionID, WORD* pwWorld, CGObj* pObj) const; // 0x4864E0
+    // sub_411290 (CWicket::vf10 and, inlined, the point arrays on the stack of the handlers):
+    // kind -1, the rest 0 (the WORDs 1, 1 written at +8 are overwritten by the DWORD 0; w0E is
+    // left as it is).
+    void InitTarget();                                                      // 0x411290
+    // sub_41AF60 / sub_41B0C0 (target in eax, world reference in edx, gate in ecx; Game.cpp):
+    // the ENTER_ / LEAVE_ gate parameters of the world reference (+0x34): the region and the
+    // position of this gate and of its target. FALSE without the reference or at the first
+    // missing parameter.
+    BOOL ReadEnterGate(GAME_POINT* pTarget, const BYTE* pWorldRef);
+    BOOL ReadLeaveGate(GAME_POINT* pTarget, const BYTE* pWorldRef);
 };
 
 C_ASSERT(sizeof(GAME_POINT) == 0x1C);
 
-// sub_411290 (point in ecx; CWicket::vf10 and, inlined, the point arrays on the stack of the
-// handlers): kind -1, the rest 0 (the WORDs 1, 1 written at +8 are overwritten by the DWORD 0;
-// w0E is left as it is).
-inline void GamePoint_InitTarget(GAME_POINT* pPoint)
+// sub_411290
+inline void GAME_POINT::InitTarget()
 {
-    pPoint->dw00 = 0xFFFFFFFF;
-    pPoint->dw04 = 0;
-    pPoint->dw08 = 0;
-    pPoint->wRegionID = 0;
-    pPoint->x = 0.0f;
-    pPoint->y = 0.0f;
-    pPoint->z = 0.0f;
+    dw00 = 0xFFFFFFFF;
+    dw04 = 0;
+    dw08 = 0;
+    wRegionID = 0;
+    x = 0.0f;
+    y = 0.0f;
+    z = 0.0f;
 }
-
-class CGObj;
 
 class CMsg;
 
 struct GOBJ_SPAWN_INFO;
-
-// A point of a spawn description: valid by its kind (sub_4864B0, point in ecx): kind 0 (the
-// return point of the object), 1 with a record (+4), 2 with a region; any other kind is not.
-BOOL GamePoint_IsValid(const GAME_POINT* pPoint);
-
-// sub_4864E0 (position in eax, region in edx, point in ecx, world in edi, object pushed): the
-// target of the point: kind 0 the teleport point of the object (CGObjChar::GetReturnPointA, its
-// result not tested), 1 the point record (+4, AJ_POINT_RECORD::Get48), 2 the point itself. For the
-// kinds 0 and 1 pwWorld gets the world and the instance 1; any other kind asserts (0).
-BOOL GamePoint_GetTarget(Vector3* pPos, WORD* pwRegionID, const GAME_POINT* pPoint,
-                         WORD* pwWorld, CGObj* pObj);
 
 // The callback of a spawn condition (+0x18): the name of the description and the object.
 typedef bool (__cdecl *GOBJ_SPAWN_CHECK_FN)(const char* pszName, CGObj* pObj);
@@ -151,8 +157,12 @@ struct GOBJ_SPAWN_INFO
     // asserted (FALSE).
     BOOL Check(CGObj* pObj) const;
     // sub_486A40 (index in eax, description in ebx): the target of the point nIndex for the
-    // object (GamePoint_GetTarget); FALSE when unset (asserted), out of range or refused.
+    // object (GAME_POINT::GetTarget); FALSE when unset (asserted), out of range or refused.
     BOOL GetTarget(int nIndex, CGObj* pObj, WORD* pwWorld, WORD* pwRegionID, Vector3* pPos) const;
+    // sub_486AC0 (__stdcall): the description into the message (slot 227): the point count,
+    // then per point its kind and the record code name (kind 1) or the region and the position
+    // as integers (kind 2); another kind (or kind 1 without a record) asserts.
+    void Write(CMsg* pMsg) const;
 
     std::string                 strName;    // +00
     std::vector<GAME_POINT>     vecPoint;   // +1C (sub_41B9F0: push_back)
@@ -169,32 +179,12 @@ C_ASSERT(FIELD_OFFSET(GOBJ_SPAWN_INFO, x) == 0x2C);
 
 C_ASSERT(sizeof(GOBJ_SPAWN_INFO) == 0x4C);
 
-// sub_41AF60 / sub_41B0C0 (target in eax, world reference in edx, gate in ecx): the ENTER_ /
-// LEAVE_ gate parameters of the world reference (+0x34): the region and the position of the
-// gate and of its target. FALSE without the reference or at the first missing parameter.
-BOOL GameGate_ReadEnterGate(GAME_POINT* pTarget, const BYTE* pWorldRef, GAME_POINT* pGate);
-
-BOOL GameGate_ReadLeaveGate(GAME_POINT* pTarget, const BYTE* pWorldRef, GAME_POINT* pGate);
-
 // ---------------------------------------------------------------------------------------------
 // Provided by GS121 (the reference data) and the instance part (0xD6A9A8)
-
-// sub_4255F0 (name in ecx; reference data, parameter block, int*) / sub_4252B0 (float*): a
-// parameter of a world reference; FALSE when it is missing. Defined in GameRefData.cpp (the
-// parameter block is the std::string group name of the world reference).
-BOOL GameReferenceData_GetParamInt(const char* pszName, CGameReferenceData* pRef,
-                                   const BYTE* pParams, int* pnValue);
-
-BOOL GameReferenceData_GetParamFloat(const char* pszName, CGameReferenceData* pRef,
-                                     const BYTE* pParams, float* pfValue);
 
 // CRefGameWorldMgr::FindByCodeName (code name, reference data): the world reference (WORD +0
 // the world ID, DWORD +0x34).
 // GameReferenceData_FindWorldByCodeName: CReferenceData::FindGameWorldByCodeName (CRefGameWorldMgr::FindByCodeName; the game reference data starts with CReferenceData).
-
-// sub_4257E0 (map +0x92C of the reference data in eax, ID pushed; GameRefData.cpp): the world
-// reference of the ID (std::string code name at +8), NULL without one.
-const BYTE* GameReferenceData_FindWorldRef(CGameReferenceData* pRef, DWORD dwWorldID);
 
 // sub_426DC0 (GS6; world in edi, buffer in esi, instance pushed): the world / instance DWORD;
 // a world ID of 0xFFFF or more asserts.
@@ -260,6 +250,17 @@ struct GOBJ_POSITION
 // NavMesh_new (cell, mesh object, region, position), under the server's name.
 struct GOBJ_PLACE : public NavPlace
 {
+    // The places the AI states and AI::CTactics keep are cleared field by field in the
+    // constructors (all but w0A, which keeps what the memory held).
+    void Clear()
+    {
+        z = 0.0f;
+        y = 0.0f;
+        dw00 = 0;
+        x = 0.0f;
+        dw04 = 0;
+        wRegionID = 0;
+    }
 };
 
 C_ASSERT(sizeof(GOBJ_PLACE) == 0x18);
@@ -761,7 +762,7 @@ public:
     // region, +0x88 the position), +0x98 the world, +0x9C the layer.
     GameWorldContextEX  m_WorldContext;
     GOBJ_SPAWN_INFO     m_SpawnInfo;        // +0DC slot 227
-    void*               m_pRegion;          // +128 slot 235
+    CRegion*            m_pRegion;          // +128 slot 235
     void*               m_pRegionLink;      // +12C slot 299 (GObjRegionLink_Slot6)
     // +130 the available interactions (slots 89, 227 .. 229; sub_488AD0 / sub_488970).
     std::set<BYTE>      m_setInteraction;
@@ -807,12 +808,18 @@ public:
     CEventHandlers* GetEventHandler();                      // rewrite helper
     const char* GetName();                                  // rewrite helper
     const Vector3* GetPos();                                // rewrite helper
-    void* GetRegion();                                      // rewrite helper
 
 public:
     // Former free functions (R4b2, CGObj placeholders): the address of each body,
     // "rewrite helper" where the original has no function of its own.
     GOBJ_PLACE& GetPlace();                                 // rewrite helper
+    // sub_53D7A0 (this in eax, pTo in ecx; AITactics.cpp): the distance of two objects across
+    // their regions (their places through the virtual getters).
+    float GetPlaceDistance(CGObj* pTo);
+    // sub_540B90 (this in esi, mask pushed; AITactics.cpp): TRUE when the object is of a kind of
+    // the mask (1 a player, 2 a monster, 4 a COS, 8 an item, 0x10 a siege object of type 1, 4
+    // or 3).
+    bool IsObjKind(BYTE byMask);
 };
 
 C_ASSERT(FIELD_OFFSET(CGObj, m_dwGameID) == 0x08);
@@ -916,16 +923,6 @@ C_ASSERT(sizeof(GOBJ_POS_ANGLE) == 0x0E);
 // sub_4885A0 (__cdecl; CGObjCOS_Pet::vf386, sub_526090): atan2(fY, fX) as a float.
 float GameMath_Atan2(float fY, float fX);
 
-// sub_486AC0 (__stdcall): the spawn description into the message (slot 227): the point count,
-// then per point its kind and the record code name (kind 1) or the region and the position as
-// integers (kind 2).
-void __stdcall GObjSpawnInfo_Write(GOBJ_SPAWN_INFO* pInfo, CMsg* pMsg);
-
-// sub_4883B0 (reference data in edx, name pushed): the fortress ID of the code name (the list
-// +0x9FC of the reference data, compared without case), 0 without one.
-DWORD GameReferenceData_FindFortressID(CGameReferenceData* pRef,
-                                       const std::string& strCodeName);
-
 // ---------------------------------------------------------------------------------------------
 // GObjFactory.cpp
 
@@ -940,56 +937,13 @@ class CGObjFactory;
 // slot 6 (+0x18): the packet for the region of the object.
 // GObjRegionLink_Slot6: CMsgBlock::SendToLayer (slot 6, 0x534150; LINKGAP pass 3).
 
-// ---------------------------------------------------------------------------------------------
-// The event handler list of slots 78 .. 83 (CGObj +0x144): GObjEventHandler.cpp
-
-// sub_56ABC0: a new list from its pool (+4 = 1).
-CGObjEventHandler* GObjEventHandlerList_New();
-
-// sub_56ABD0 (the pointer in esi): the handlers released, the list back to its pool,
-// *ppList = NULL.
-void GObjEventHandlerList_Delete(CGObjEventHandler** ppList);
-
-// 0x9C0260 (a folded setter, list in eax, object in ecx): the owner (+8).
-inline void GObjEventHandlerList_SetOwner(CGObjEventHandler* pList, CGObj* pOwner)
-{
-    pList->m_pOwner = pOwner;
-}
-
-// sub_56B440 (event in edi; type, ID pushed), sub_56B4B0 (handler in eax), sub_56B570 (event in
-// eax, list in edi; ID, argument 3, argument 4 pushed), sub_56B540 (list in edi, event in esi;
-// filter ID, argument pushed), sub_56B5A0 (list in edi; handler, argument 2, argument 3 pushed).
-void* GObjEventHandlerList_Register(CGObjEventHandler* pList, DWORD dwType, DWORD dwID,
-                                    DWORD dwEvent);
-
-int GObjEventHandlerList_Unregister(CGObjEventHandler* pList, DWORD dwHandler);
-
-int GObjEventHandlerList_RaiseEvent(CGObjEventHandler* pList, DWORD dwID, DWORD dwEvent,
-                                    DWORD dwArg3, DWORD dwArg4);
-
-int GObjEventHandlerList_RaiseEvent2(CGObjEventHandler* pList, int nEvent, int nArg2,
-                                     void* pParam);
-
-void* GObjEventHandlerList_RaiseEventSingle(CGObjEventHandler* pList, DWORD dwHandler,
-                                            DWORD dwArg2, DWORD dwArg3);
-
-// sub_568090 (window in edx, place in ecx; __cdecl; DisplayWindow.cpp): the text at the place
-// on the display window (slot 148).
 class CDisplayWindow;
-
-void DisplayWindowGame_AddEffect(CDisplayWindow* pWnd, GOBJ_PLACE* pPlace,
-                                 const char* pszFormat, ...);
 
 // ---------------------------------------------------------------------------------------------
 // Provided by GS76 / GS77 (CGameWorldMgr, CGameWorld, CGameWorldLayer) and GS46 (CMap)
 
 class CGameWorldMgr;
 
-int GameRegion_Enter(void* pRegion, CGObj* pObj, void* pOldRegion);
-
-void* GameRegion_GetLink(void* pRegion, GOBJ_PLACE place);
-
-int GameRegion_Slot11(void* pRegion);
 
 // ---------------------------------------------------------------------------------------------
 // Provided by the owner of the region link (the object at +0x12C): slots 2 (+8, enter: object,
@@ -1015,9 +969,6 @@ int GameRegion_Slot11(void* pRegion);
 // ---------------------------------------------------------------------------------------------
 // Provided by GS80 / GS35 (the player parts read by the spawn conditions)
 
-// sub_60E040 (block in esi): the trijob type (1 trader, 2 hunter, 3 thief) of the trijob block of
-// a player (+0x1FB4).
-BYTE TrijobBlock_GetType(void* pBlock);
 
 // ---------------------------------------------------------------------------------------------
 // The game time of the server (CGame + 0x10): CGameTime of GameTime.h.

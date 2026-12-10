@@ -1,6 +1,6 @@
-#include "SR_GameServer/TJ_PenaltyKeeper.h"
+#include "SR_GameServer/TimedJob.h"
 #include "SR_GameServer/TJ_PremiumKeeper.h"
-#include "SR_GameServer/TJ_CharParamKeeper.h"
+#include "SR_GameServer/TimedJobManager.h"
 
 #include <string.h>
 #include <time.h>
@@ -21,9 +21,23 @@
 #include "SR_GameServer/ZoeZoeRnd.h"
 #include "SR_GameServer/GObjCOS.h"
 #include "SR_GameServer/GObjPC.h"
-#include "SR_GameServer/GSkillObject.h"        // Buff_End, SkillParamBlock_New
+#include "SR_GameServer/SkillData.h"           // Skill::sSkillActor, sSkillActorData
 #include "SR_GameServer/SkillData.h"
 #include "SR_GameServer/skill/SkillGlobal.h"         // EngageSkill, SKILLPTR_*
+
+// CTJ_PremiumKeeper::ctor (0x650260, TJ_PenaltyKeeper.obj by the address)
+CTJ_PremiumKeeper::CTJ_PremiumKeeper()
+{
+    m_f14 = 0.0f;
+    m_f18 = 0.0f;
+    m_dw20 = 0;
+    m_f1C = 0.0f;
+}
+
+// sub_6502C0 (the eh vector destructor of the pool): CTimedJob's destructor only.
+CTJ_PremiumKeeper::~CTJ_PremiumKeeper()
+{
+}
 
 namespace
 {
@@ -112,7 +126,7 @@ const DWORD SECONDS_PER_DAY = 86400;
 inline const RefObjItem* FindTicketItem(int nRefObjID)
 {
     return reinterpret_cast<const RefObjItem*>(
-        reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData())
+        GetSingleton_CGameReferenceData()
             ->FindRefObj(nRefObjID));
 }
 
@@ -174,13 +188,13 @@ CChunkAllocatorST<CTJ_PremiumKeeper> g_TJPremiumKeeperPool(NULL, 0, 500, "CTJ_Pr
 // CTJ_PremiumKeeper::vf10
 void CTJ_PremiumKeeper::ReturnToPool()
 {
-    Slot09();
+    Clear();
     g_TJPremiumKeeperPool.Free(this);
 }
 
 // CTJ_PremiumKeeper::vf12. The seconds behind are the ticket's time (days + 1 minus the seconds
 // of the day) beyond the time since Data1 within Params[0] + 86400 * (Data3 + 1) seconds.
-void CTJ_PremiumKeeper::Start()
+BOOL CTJ_PremiumKeeper::Start()
 {
     ITimedJobCommonData* pRecord = GetRecord();
     const RefObjItem* pRef = FindTicketItem(pRecord->GetJobID());
@@ -207,7 +221,7 @@ void CTJ_PremiumKeeper::Start()
         {
             pRecord->SetTimeToKeep(0);
             pRecord->SetData2(0);
-            return;
+            return TRUE;
         }
         int nTicket = (int)SECONDS_PER_DAY * (byDays + 1) - (int)dwSeconds;
         if (nTicket >= nLeft && nTicket - nLeft > 0)
@@ -258,7 +272,7 @@ void CTJ_PremiumKeeper::Start()
         nRemain = (int)(SECONDS_PER_DAY * byDays - dwSeconds);
     CMsg* pMsg = m_pPeer->AllocMsg(MSG_TICKET_STATE);
     if (!pMsg)
-        return;
+        return TRUE;
     if (!nRemain && !pRecord->GetData2())
     {
         int nData2 = pRecord->GetData2();
@@ -276,6 +290,7 @@ void CTJ_PremiumKeeper::Start()
         pMsg->WriteBytes(&byData4, 1);
     }
     m_pPeer->SendMsg(pMsg);
+    return TRUE;
 }
 
 // CTJ_PremiumKeeper::vf08. The whole seconds of the ticks are taken through 64-bit
@@ -442,11 +457,11 @@ int CTJ_PremiumKeeper::Update(float fElapsed)
 }
 
 // CTJ_PremiumKeeper::vf09 (tail jump into CTimedJob's slot 9)
-int CTJ_PremiumKeeper::Slot09()
+void CTJ_PremiumKeeper::Clear()
 {
     m_f14 = 0.0f;
     m_f18 = 0.0f;
-    return CTimedJob::Slot09();
+    CTimedJob::Clear();
 }
 
 // CTJ_PremiumKeeper::vf15

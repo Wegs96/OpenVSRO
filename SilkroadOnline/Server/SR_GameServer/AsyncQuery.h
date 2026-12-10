@@ -24,7 +24,7 @@ enum
 {
     COS_OP_ADD_NEW          = 0,    // target: the RefObjChar, subject: the summon item
     COS_OP_DELETE           = 1,    // target: the COS ID, subject: an object (or NULL)
-    COS_OP_2                = 2,    // no statement of its own (see GS-202)
+    COS_OP_2                = 2,    // no statement of its own (refused by Init)
     COS_OP_LOAD             = 3,    // target: the COS ID, subject: an object; then its storage
     COS_OP_CHANGE_STATE     = 4,    // target: +0C the COS object, subject: the state (BYTE)
     COS_OP_UPDATE           = 5,    // target: an object, subject: the record (all groups)
@@ -265,8 +265,9 @@ public:
     BOOL Init(const char* pszQuery);
 
     // sub_4420C0 (text in eax): a job for a non-empty statement, posted to the second overlap
-    // task; a job that cannot be filled or posted goes back to its pool (slot 3). The original
-    // returns whatever AL holds (the post result on the main path); callers ignore it.
+    // task; a job that cannot be filled or posted goes back to its pool (slot 3). FALSE for an
+    // empty statement or a failed post. Most callers ignore it; Post(std::string) returns it and
+    // CGObjPC_QuestManager::SaveQuestNow (CGObjPC slot 104) passes that on to the quest scripts.
     static bool Post(const char* pszQuery);
     // sub_442120 (string in eax): Post of a non-empty string.
     static bool Post(const std::string& strQuery);

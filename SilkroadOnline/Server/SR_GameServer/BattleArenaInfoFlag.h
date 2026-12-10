@@ -61,6 +61,13 @@ public:
     // then g_pBattleArenaManager = NULL.
     ~CBattleArenaManager();
 
+    // The initializer CGame calls with the battle arena enabled: a folded "return TRUE"
+    // (ReturnConst_1_3, call 0x41350F).
+    BOOL Initialize()
+    {
+        return TRUE;
+    }
+
     // sub_667700 (world / layer DWORD pointer in eax, manager in ecx; CGObjChar::vf396,
     // CGObjPC::vf411, chunk 110): the arena of the world has its slot (kind, m_by32) time over
     // (IsSlotTimeOver) and the table value of the slot is not 1. 0 without the arena.
@@ -75,15 +82,15 @@ public:
     // BUG(GS-3395): the kind of the client indexes m_adwD0 without a bound), kind 1 a party
     // master (11), kind 2 a guild master (12), CanJoin (its code). Then 0x74D0 {1, JID, kind,
     // value, ...} to the shard manager: kind 0 the max level, 1 the party ID, 2 the guild ID and
-    // the DWORDs left in the packet (a packet with fewer than 4 bytes left: notice 1 and
-    // BUG(GS-3394): the allocated message is lost), 3 the max level and the job state; another
+    // the DWORDs left in the packet (a packet with fewer than 4 bytes left: notice 1, the
+    // allocated message released), 3 the max level and the job state; another
     // kind nothing more. The rest of the packet is skipped on every path. 1 when sent, else 0.
     int RequestRegistration(CMsg* pMsg, DWORD dwJID, BYTE byKind, BYTE byValue); // 0x669480
     // sub_6675C0 (manager in edi, world / layer DWORD pushed; CGObjPC::CheckPartyInvitee, the
     // game world ...): the arena of the world, NULL without one.
     CBattleArenaInfo* FindArena(DWORD dwWorld);
     // sub_668DE0 (manager in eax, world in esi): "Battle Arena Begin Play %d!!", the arena of the
-    // world gets m_dw114 (Set58, see BUG(GS-2313)) and SendBeginPlay. eax: a leftover (ignored).
+    // world (none: nothing) gets m_dw114 (Set58) and SendBeginPlay.
     void BeginPlay(DWORD dwWorld);
     // sub_669C80 (owner in eax, caster in ecx, manager pushed; the attack / buff checks): the two
     // are enemies in an arena: both at the same world / layer with an arena, one of them a
@@ -107,8 +114,7 @@ public:
     // upper half of eax).
     WORD GetNPCFlags(CGObjChar* pPC, CGObjChar* pNPC);
     // sub_667620 (row in al, column in dl, manager in ecx; sub_6685E0): the BYTE of the
-    // table +00 and the DWORD of the table +0x68 (3 columns a row) are reset (0 / -1). The
-    // caller ignores eax (the index).
+    // table +00 and the DWORD of the table +0x68 (3 columns a row) are reset (0 / -1).
     void ResetSlot(BYTE byRow, BYTE byColumn);
     // sub_667640 (row in al, manager in ecx, column pushed; sub_667660, sub_669940): the BYTE of
     // the table +00, zero-extended.
@@ -148,7 +154,7 @@ public:
     // (asserted without one) and an online player gets the log 239 / 3 (team | world << 16).
     void OnMemberJoined(CMsg* pMsg);
     // sub_668850 (manager in edi, packet in esi): {world, layer, JID}; the JID leaves the arena
-    // of the world / layer (CBattleArenaInfo::RemoveMember). eax: a leftover (ignored).
+    // of the world / layer (CBattleArenaInfo::RemoveMember).
     void OnMemberRemoved(CMsg* pMsg);
     // sub_669C20 (player in esi; manager, event pushed; CGameWorld_BattleArena::OnPCLeave with
     // event 2): for a player, the arena of his world / layer gets slot 5 (OnMemberEvent) and
@@ -164,16 +170,15 @@ public:
     static BYTE CanJoin(DWORD dwJID, BYTE byKind);
     // sub_667E60 (packet in edi; the shard manager's 0x74D1; the caller only asserts the
     // manager): 0xB4D1 {kind, BYTE} to the shard manager with per JID of the packet {JID,
-    // CanJoin, slot 74} for an online player, else {JID, 3, 0}. eax: the low byte of the send's
-    // result; the caller ignores it.
+    // CanJoin, slot 74} for an online player, else {JID, 3, 0}.
     void OnJoinCheckReq(CMsg* pMsg);
     // sub_6685E0 (__fastcall packet, manager; sub_667B40): {WORD +0x2E, WORD +0x2C, BYTE kind,
     // BYTE type}: an occupy (0), point (1) or flag (2) arena for the world / layer; the table
     // entries of the kind and type are reset and the arena goes into the map +0x24. Another
-    // type asserts. eax: the insert's; the caller ignores it.
+    // type asserts.
     void CreateArena(CMsg* pMsg);
     // sub_6687B0 (manager in edi, packet in esi; sub_667B40): {world, layer, JID}: the JID joins
-    // the arena of the world / layer. eax: the member list's; the caller ignores it.
+    // the arena of the world / layer.
     void AddArenaMember(CMsg* pMsg);
     // sub_668A70 (packet in eax, manager in edi; sub_667B40): {world, layer, BYTE level}: logged,
     // then SetTeamAndInitialize of the arena (asserted without one).
@@ -182,15 +187,13 @@ public:
     // table rows of the kind are closed (m_ab00 rows kind + 4 0, m_abTable 1), m_dw114 0; then
     // per arena slots 2 / 3 (the winner) and per team member online in the arena's world /
     // layer 0x34D2 {9, kind, result 1 won / 2 lost / 3 draw, the reward} with the log 239 / 4.
-    // eax (the end node of the arena list) is ignored: sub_667760 passes it on to a dispatcher
-    // that drops it.
     void FinishArenas(BYTE byKind);
     // sub_667B40 (packet in eax, manager pushed; the shard manager's 0xB4D0): {BYTE type, JID,
     // BYTE result}; type 1 (registered) / 2 (unregistered) with result 0 also {BYTE value, BYTE
     // value 2}: the JID goes into / out of m_mapRegistered (value 2 | value << 16; a JID already
     // there / missing asserts), the online player gets 0x34D2 {0xFF, 0, type, value} and the log
     // 239 / type; another result goes to the player as the notice of the result. Other types are
-    // dropped. The caller ignores eax.
+    // dropped.
     void OnMsgB4D0(CMsg* pMsg);
 
     // Chunk 93: the shard manager's 0x34D2 and its kinds (the 0x34D2 notices go to every game
@@ -203,16 +206,15 @@ public:
     // AddArenaMember; 8 {DWORD world, DWORD m_dw114} BeginPlay; 9 {BYTE kind} FinishArenas; 11
     // OnMemberRemoved; 16 SetArenaLevel; 18 m_dw110 1 and a BYTE read; 0xFF {DWORD JID, BYTE
     // notice}: a notice erases the JID from m_mapRegistered (when there), then the player of the
-    // JID gets the notice (BattleArena_SendNotify; nothing offline). Other kinds assert.
+    // JID gets the notice (CBattleArenaInfo::SendNotify; nothing offline). Other kinds assert.
     void OnMsg34D2(CMsg* pMsg);
     // sub_6681D0 (manager in eax, kind pushed): the three DWORDs m_adw98[kind] 0, m_adwD0[kind]
-    // 1; 0x34D2 {2, kind, m_w10C}; "BattleArena : Participation Started %d". The callers ignore
-    // al (LogPrintf's).
+    // 1; 0x34D2 {2, kind, m_w10C}; "BattleArena : Participation Started %d".
     void OnParticipationStarted(BYTE byKind);
     // sub_669EB0 (value in ecx, kind in bl, manager in edx, WORD pushed;
     // CGameSJ_BattleArenaScheduleParticipation::OnBegin): m_dw108 the value (the folded setter of
     // +E4's +24), m_w10C the WORD, m_w10E the kind, m_dw110 0, then OnParticipationStarted (the
-    // inlined twin of the 0x34D2 kind 2). The caller ignores al.
+    // inlined twin of the 0x34D2 kind 2).
     void BeginParticipation(DWORD dwValue, BYTE byKind, WORD wValue);
     // sub_6682A0 (manager in esi, kind pushed; also CGame_BattleArenaSchedule): m_adwD0[kind] 0,
     // m_w10C 0, m_w10E 4; 0x34D2 {3, kind, m_w10C}; "BattleArena : Participation Ended %d".
@@ -224,13 +226,12 @@ public:
     void Notify5MinutesLeft(BYTE byKind);
     void Notify1MinuteLeft(BYTE byKind);
     // sub_668B40 (manager in edi, row and column pushed): "Battle Arena Start in 10 sec %d %d!!",
-    // the slot's flag 1 and tick GetTickCount(), m_byE0 0; 0x34D2 {4, row, column}. The caller
-    // ignores eax.
+    // the slot's flag 1 and tick GetTickCount(), m_byE0 0; 0x34D2 {4, row, column}.
     void OnStartIn10Sec(BYTE byRow, BYTE byColumn);
     // sub_668BF0 (manager in edi, kind pushed; also CGame_BattleArenaSchedule): m_dw110 0, the
     // registered JIDs cleared, the slots of the rows kind and kind + 4 closed (flags 0, table
     // values 1), m_adwD0[kind] 0; 0x34D2 {5, kind}; every arena is deleted (slot 0) and the map
-    // emptied; then 0x74D0 {17, kind} to the shard manager. The callers ignore al.
+    // emptied; then 0x74D0 {17, kind} to the shard manager.
     void CloseArenas(BYTE byKind);
 
     // sub_669A00 (code name in edx, place in edi; world and radius, BYTE flags pushed; the flag
@@ -319,7 +320,7 @@ public:
     virtual void FlushScore();                                              // 2
     // CBattleArenaInfoFlag::vf03 (0x665B80): 0 red, 1 blue, 2 a draw (al).
     virtual int GetWinner();                                                // 3
-    virtual int Update();                                                   // 4 (0x664FB0)
+    virtual void Update();                                                  // 4 (0x664FB0)
     virtual void OnMemberEvent(CGObj* pObj, BYTE byEvent);                  // 5 (0x6658B0)
     // CBattleArenaInfoFlag::vf06 (0x6644C0): a player (pObj1) touches an object (pObj2): a
     // dropped flag, or a flap / pole of the map (by whether he carries a flag).
@@ -333,7 +334,7 @@ public:
     // cleared. 1, or 0 without the player or team.
     BYTE PickUpFlag(DWORD dwJID);
     // sub_664A00 (object in eax, arena pushed): an object of the six flap / pole code names
-    // joins m_mapFlag (no capture); other names are left out. The callers ignore eax.
+    // joins m_mapFlag (no capture); other names are left out.
     void RegisterFlag(CGObj* pObj);
     // sub_664D60 (flag in ebx; player and range pushed; no arena): 1 when the player is within
     // fRange + 5 of the flag; else the player gets the command 0x7021 to move to fRange from
@@ -349,7 +350,7 @@ public:
     // sub_6658F0 (arena in eax; red, blue pushed): the flaps of each team. Returns pbyBlue.
     BYTE* CountFlaps(BYTE* pbyRed, BYTE* pbyBlue);
     // sub_665990 (arena in eax): every member online gets 0x34D2 {0xFF, 0x88, red score, blue
-    // score}. The callers ignore eax.
+    // score}.
     void SendScore();
     // sub_665430 (entry in ebx, old object in esi, arena pushed): the other kind of flag object
     // of the entry's team spawns at the old one's place, the old one dies (slot 124, state 3).
@@ -375,7 +376,7 @@ public:
     // seconds, else it is marked pending). Returns 0.
     int UpdateCaptures();
     // sub_665810 (arena in eax, player in ebx): the capture of the player ends, his lock is
-    // cleared and he stops. The callers ignore eax.
+    // cleared and he stops.
     void CancelCapture(CGObj* pPC);
     // sub_6656A0 (player in eax, arena pushed; slots 4 / 5 / 7): a carrier drops his flag (a
     // flag object at his place joins m_listDropped, the JID leaves the carrier map, the members

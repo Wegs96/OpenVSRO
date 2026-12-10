@@ -38,44 +38,42 @@ static WORD GlobalManagerBodyID()
 // ---------------------------------------------------------------------------------------------
 // Records
 
-void CertParam_Clear(sCertifyParam* pParam)
+// CUserCertifier_OverlapJob_ClearData (0x40d2a0)
+void sCertifyParam::Clear()
 {
-    pParam->dwType = 0;
-    pParam->dw0 = 0;
-    pParam->strID.clear();
-    pParam->str24.clear();
-    pParam->dwSessionID = 0;
-    pParam->pAgentBody = NULL;
-    pParam->pFreeParam1 = NULL;
-    pParam->dw268 = 0;
-    pParam->w26C = 0;
-    pParam->dw270 = 0;
-    pParam->wstrIBUVCode.clear();
+    dwType = 0;
+    dw0 = 0;
+    strID.clear();
+    str24.clear();
+    dwSessionID = 0;
+    pAgentBody = NULL;
+    pFreeParam1 = NULL;
+    dw268 = 0;
+    w26C = 0;
+    dw270 = 0;
+    wstrIBUVCode.clear();
 }
 
 sCertifyParam* CertParam_Alloc()
 {
     sCertifyParam* pParam = g_CertifyParamPool.Alloc();
     if (pParam)
-        CertParam_Clear(pParam);
+        pParam->Clear();
     return pParam;
 }
 
-void CertParam_Release(sCertifyParam** ppParam)
+// CertParam_Release (0x414410)
+void sCertifyParam::Release()
 {
-    sCertifyParam* pParam = *ppParam;
-    if (!pParam)
-        return;
-    if (pParam->dwType == 2 || pParam->dwType == 24)
+    if (dwType == 2 || dwType == 24)
     {
-        if (pParam->pFreeParam1)
+        if (pFreeParam1)
         {
-            delete pParam->pFreeParam1;
-            (*ppParam)->pFreeParam1 = NULL;
+            delete pFreeParam1;
+            pFreeParam1 = NULL;
         }
     }
-    g_CertifyParamPool.Free(*ppParam);
-    *ppParam = NULL;
+    g_CertifyParamPool.Free(this);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -101,10 +99,11 @@ bool CUserCertifier_OverlapJob::Setup(CTask* pOwner, DWORD dwProcessIndex, DWORD
 
     m_dwProcessIndex = dwProcessIndex;
     m_wShardID = wShardID;
-    CertParam_Release(&m_pCertParam);
+    if (m_pCertParam)
+        m_pCertParam->Release();
     m_pCertParam = NULL;
     m_pCertParam = CertParam_Alloc();
-    CertParam_Clear(m_pCertParam);
+    m_pCertParam->Clear();
     DWORD dwType = byContentID;
     m_pCertParam->dwType = dwType;
     m_pCertParam->strID.assign(pszID, strlen(pszID));
@@ -152,7 +151,6 @@ bool CUserCertifier_OverlapJob::Execute()
 // GlobalManager, 0x6200 {DWORD address, DWORD JID, BYTE content of the shard}, or the client gets
 // 0xA102 {2, code}: 4 no AgentServer, 6 no age check record, 10 / 11 too young for the shard
 // (11: test shard, name with "#$T"), 5 shard full, 13 GM account without privileged address.
-// BUG(GWCERT-002): when the relay fails the record is neither handed on nor released.
 bool CUserCertifier_OverlapJob::OnComplete()
 {
     m_dwCertifyElapsed = GetTickCount() - m_dwCertifyStart;
@@ -177,13 +175,15 @@ bool CUserCertifier_OverlapJob::OnComplete()
             {
                 LogPrintf(0x2000000, "[MultiprocessUserCertifier] RelayMsg Failed");
                 SendLoginAck(m_pCertParam->dwSessionID, 2, 6);
+                m_pCertParam->Release();
             }
             m_pCertParam = NULL;
             return true;
         }
         SendLoginAck(m_pCertParam->dwSessionID, 2, byCode);
     }
-    CertParam_Release(&m_pCertParam);
+    if (m_pCertParam)
+        m_pCertParam->Release();
     m_pCertParam = NULL;
     return false;
 }
@@ -196,7 +196,7 @@ BYTE CUserCertifier_OverlapJob::CheckAgentLogin(const BYTE** ppbyContent)
     CERT_SHARD* pShard;
     if (!pAgent || !(pShard = pAgent->pShard))
         return 4;
-    const BYTE* pbyContent = &pShard->ab3[0];
+    const BYTE* pbyContent = &pShard->byContentID;
     *ppbyContent = pbyContent;
     if (*pbyContent == 2 || *pbyContent == 24)
     {
@@ -208,7 +208,7 @@ BYTE CUserCertifier_OverlapJob::CheckAgentLogin(const BYTE** ppbyContent)
                                      "m_pCertParam->dwFreeParam1 == NULL");
                 return 6;
             }
-            BOOL bTestShard = strstr((const char*)&pShard->ab3[1], "#$T") != NULL;
+            BOOL bTestShard = strstr(pShard->szName, "#$T") != NULL;
             int nAge = m_pCertParam->pFreeParam1->nAge;
             if (m_pCertParam->dwType != 24)
             {
@@ -242,7 +242,7 @@ BYTE CUserCertifier_OverlapJob::CheckAgentLogin(const BYTE** ppbyContent)
 
 // The handler failed: a wrong password goes to the GlobalManager (0x6111 {ID, 0}), which counts
 // the failures and answers with 0xA111; everything else is answered here.
-// BUG(GWCERT-002): the record is dropped without CertParam_Release.
+// The record is released unless the relay took it.
 bool CUserCertifier_OverlapJob::OnFail()
 {
     m_dwCertifyElapsed = GetTickCount() - m_dwCertifyStart;
@@ -263,6 +263,7 @@ bool CUserCertifier_OverlapJob::OnFail()
         {
             LogPrintf(0x2000000, "[MultiprocessUserCertifier] RelayMsg Failed");
             SendLoginAck(m_pCertParam->dwSessionID, 2, 6);
+            m_pCertParam->Release();
             m_pCertParam = NULL;
             return true;
         }
@@ -270,6 +271,7 @@ bool CUserCertifier_OverlapJob::OnFail()
     else
     {
         SendLoginFailure();
+        m_pCertParam->Release();
     }
     m_pCertParam = NULL;
     return true;

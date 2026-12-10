@@ -329,6 +329,21 @@ int CGlobalManagerSlave::OnIPStatisticsRow(DWORD dwQuery, DWORD)
     return 1;
 }
 
+// The text with its quotes doubled, for a '%s' of a statement.
+static std::string SqlQuoted(const std::string& str)
+{
+    std::string strOut;
+    for (std::string::size_type i = 0; i < str.size(); ++i)
+    {
+        if (str[i] == '\'')
+            strOut += '\'';
+        strOut += str[i];
+    }
+    return strOut;
+}
+
+// The two dates of the request go in with their quotes doubled (the original puts them in as
+// they are).
 void CGlobalManagerSlave::IPStatistics(CMsg* pMsg)
 {
     CClassTrigger<CGlobalManagerSlave> trigger(this);
@@ -351,8 +366,8 @@ void CGlobalManagerSlave::IPStatistics(CMsg* pMsg)
     query.m_nSession = 2;
     CMsg* pAnswer = g_pBSNet->AllocMsg(FALSE);
     pAnswer->SetOpcode(0xA319);
-    if (query.ExecuteFormat("exec _IPStatistics\t'%s', '%s'", strFrom.c_str(), strTo.c_str())
-        < 0)
+    if (query.ExecuteFormat("exec _IPStatistics\t'%s', '%s'", SqlQuoted(strFrom).c_str(),
+                            SqlQuoted(strTo).c_str()) < 0)
     {
         LogPrintf(0x2000000, "CGlobalManagerSlave::OnUSER_IPRANGE_STATISTICS_RESULT_REQ (%s)",
                   query.m_szQuery);
@@ -479,6 +494,12 @@ void CGlobalManagerSlave::PollSilkHistory()
 {
     if (!IsSilkHistoryDue() || !g_pSilkDBSession)
         return;
+    // A failed query waits for the poll interval too (the original ran it again on every pass
+    // of the loop, because m_qwLastSilkPoll is set only after the queries).
+    static DWORD s_dwLastFailTick = 0;
+    if (s_dwLastFailTick && GetTickCount() - s_dwLastFailTick < 300000)
+        return;
+    s_dwLastFailTick = GetTickCount();
     SILK_POLL_ROW row;
     memset(&row, 0, sizeof(row));
     CDBQuery query;
@@ -489,8 +510,6 @@ void CGlobalManagerSlave::PollSilkHistory()
     query.m_pBuffer = (BYTE*)&row;
     query.m_nRowSize = sizeof(row);
     query.m_nBufferSize = sizeof(row);
-    // BUG(GM-025): a failed query returns before m_qwLastSilkPoll is set; it is run again on
-    // the next pass of the loop.
     if (!m_qwLastSilkPoll)
     {
         char szQuery[0x2800] = { 0 };
@@ -524,6 +543,7 @@ void CGlobalManagerSlave::PollSilkHistory()
     if (!m_pMainProcess)
         return;
     m_qwLastSilkPoll = GMSlave_GetPerfCounterMs(GMSlave_GetPerfFrequency());
+    s_dwLastFailTick = 0;
     if (!RelayMsgToBody_6008(m_pMainProcess, pMsg, g_pSelfBody->wParentID, 0, 0, 0))
         LogPrintf(0x2000001, "RelayMsg Failed (%d) / %d", 346, 100);
 }

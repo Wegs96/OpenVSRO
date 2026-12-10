@@ -10,7 +10,7 @@
 #include "BSLib/BSDebug.h"
 #include "ServerCommon/ReferenceData.h"         // CReferenceData::m_MagicOpt
 #include "SR_GameServer/EventArg.h"             // CGameWorldMgr::Sub5F6C90
-#include "SR_GameServer/GameExtern.h"           // GameReferenceData_FindObjByCodeName
+#include "SR_GameServer/GameExtern.h"           // CReferenceData::FindObjByCodeName
 #include "SR_GameServer/GameServerExtern.h"     // GetSingleton_CGameReferenceData
 #include "SR_GameServer/GObj.h"
 #include "SR_GameServer/GObjChar.h"             // GOBJ_PARTY_INFO
@@ -170,14 +170,17 @@ int CSummonScrollEvent::RaiseEvent(DWORD dwArg1, DWORD dwEvent, DWORD dwKind, DW
     }
 }
 
-// vf26: the reference object is not checked before its ID is read.
+// vf26: a code name without a reference object is asserted (0), as in RegisterAtRefObj.
 int CSummonScrollEvent::RegisterAtMob(const char* pszCodeName)
 {
     std::string strCodeName(pszCodeName, strlen(pszCodeName));
     const BYTE* pRefObj =
-        GameReferenceData_FindObjByCodeName(GetSingleton_CGameReferenceData(), strCodeName);
-    // BUG(GS-2452): a code name without a reference object is not caught: its ID is read from
-    // address 8 (the assert below is reached only for an ID of 0).
+        GetSingleton_CGameReferenceData()->FindObjByCodeName(strCodeName);
+    if (!pRefObj)
+    {
+        BSAssertFail();
+        return 0;
+    }
     const DWORD& dwRefObjID = *(const DWORD*)(pRefObj + 0x08);
     if (!dwRefObjID)
     {
@@ -319,7 +322,7 @@ int CSummonScrollEvent::OnEvent06(IGObj* pObj, int nEvent, int nKind, IGObj* pPl
     for (int i = 3; i > 0; --i)
     {
         BYTE byLevel = pObj->GetLevel();
-        CReferenceData* pRef = (CReferenceData*)GetSingleton_CGameReferenceData();
+        CReferenceData* pRef = GetSingleton_CGameReferenceData();
         int nGold = pRef->m_MagicOpt.PickDropGold(byLevel);
         if (nGold > 0)
             pObj->ForceDropItem((DWORD)(DWORD_PTR)"ITEM_ETC_GOLD_03", (DWORD)(4 * nGold),
@@ -339,19 +342,15 @@ int CSummonScrollEvent::CheckRaise(DWORD dwArg1, DWORD dwArg2)
 {
     IGObj* pPlayer = (IGObj*)(DWORD_PTR)dwArg1;
     IGObj* pItem = (IGObj*)(DWORD_PTR)dwArg2;
-    // BUG(GS-2453): the position buffer is only freed when it is NULL or on the refused
-    // event IDs; every other path leaks its 14 bytes. It is filled before the NULL check.
-    GOBJ_ENTRY_POINT* pPos = (GOBJ_ENTRY_POINT*)operator new(sizeof(GOBJ_ENTRY_POINT));
+    // The position lives on the stack (the binary allocates 14 bytes and frees them only on two
+    // paths).
+    GOBJ_ENTRY_POINT entryPos;
+    GOBJ_ENTRY_POINT* pPos = &entryPos;
     pPlayer->GetPosInfo(pPos);
-    if (!pPos)
-    {
-        operator delete(pPos);
-        return 0;
-    }
     GOBJ_POSITION pos;
     m_dwWorldInstance = *(DWORD*)pPlayer->GetWorldID(&pos);
     RefRegionData* pRegion = MapFindValue(
-        GameReferenceData_GetRegionMap(GetSingleton_CGameReferenceData()), (DWORD)pPos->wRegionID);
+        GetSingleton_CGameReferenceData()->GetRegionMap(), (DWORD)pPos->wRegionID);
     if (!pRegion)
         return 0;
     // +2 of the region data (RefRegionData is not typed yet): 0 for a town region.
@@ -392,10 +391,7 @@ int CSummonScrollEvent::CheckRaise(DWORD dwArg1, DWORD dwArg2)
         m_dwID != SUMMON_EVENT_10111)
     {
         if (m_dwID != SUMMON_EVENT_PANDORA_BOX)
-        {
-            operator delete(pPos);
             return 0;
-        }
         OnUseBox(pPlayer, pPos);
         SendEventMessage(pPlayer, "SN_TALK_QEV_CH_EVENT_KISAENG_060517_M");
         return 1;
@@ -478,7 +474,7 @@ DWORD CSummonScrollEvent::GetRefObjID(const char* pszCodeName)
 {
     std::string strCodeName(pszCodeName, strlen(pszCodeName));
     const BYTE* pRefObj =
-        GameReferenceData_FindObjByCodeName(GetSingleton_CGameReferenceData(), strCodeName);
+        GetSingleton_CGameReferenceData()->FindObjByCodeName(strCodeName);
     if (pRefObj)
         return *(const DWORD*)(pRefObj + 0x08);
     BSAssertFail();

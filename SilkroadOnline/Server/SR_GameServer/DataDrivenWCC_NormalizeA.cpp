@@ -1,8 +1,9 @@
 #include "SR_GameServer/WorldContextController.h"
+#include "ServerCommon/ReferenceData.h"
 
 #include <string>
 
-#include "SR_GameServer/EventHandlers.h"        // GameReferenceData_GetParamString
+#include "SR_GameServer/EventHandlers.h"        // CReferenceData::GetParamString
 #include "SR_GameServer/GameServerExtern.h"     // GetSingleton_CGameReferenceData
 #include "ServerCommon/RefRecords.h"            // RefGameWorld
 
@@ -17,9 +18,8 @@ namespace
 BOOL NormalizeA_IsParamOn(const RefGameWorld* pWorldRef, const char* pszName, std::string& strValue)
 {
     strValue.assign("OFF", 3);
-    CGameReferenceData* pRef = GetSingleton_CGameReferenceData();
-    if (GameReferenceData_GetParamString(pszName, pRef, pWorldRef->ConfigGroupCodeName128,
-                                         strValue) != 1)
+    CReferenceData* pRef = GetSingleton_CGameReferenceData();
+    if (pRef->GetParamString(pszName, pWorldRef->ConfigGroupCodeName128, strValue) != 1)
         return FALSE;
     int nLenOn = lstrlenA("ON");
     int nLen = lstrlenA(strValue.c_str());

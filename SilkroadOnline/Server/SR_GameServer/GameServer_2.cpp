@@ -19,19 +19,6 @@ extern CEventHandlers* g_pGlobalEventHandlers;
 // sub_915470 (GS189): the quest scripts set up with g_pQuestGameServer. Returns 1.
 BYTE QuestScripts_Initialize();
 
-namespace
-{
-
-// What push_back leaves in eax when it does not grow the vector: the new end. A push_back that
-// reallocates leaves the result of its insert helper instead (library internals).
-template <class V>
-inline int VectorEnd(V& vec)
-{
-    return (int)(INT_PTR)vec.end()._Myptr;
-}
-
-}  // namespace
-
 Quest::CQuestManager g_QuestManager;
 
 // ---------------------------------------------------------------------------------------------
@@ -40,7 +27,7 @@ Quest::CQuestManager g_QuestManager;
 BYTE Quest::CQuestManager::Initialize()
 {
     CReferenceData::RefQuestMap& map =
-        ((CReferenceData*)GetSingleton_CGameReferenceData())->m_mapQuest;
+        GetSingleton_CGameReferenceData()->m_mapQuest;
     size_t nCount = map.size();
     CReferenceData::RefQuestMap::iterator it = map.begin();
     for (size_t i = 0; i < nCount; ++i, ++it)
@@ -53,35 +40,33 @@ BYTE Quest::CQuestManager::Initialize()
     return 1;
 }
 
-int Quest::CQuestManager::Sub57FFE0(DWORD dwArg1, DWORD dwArg2)
+void Quest::CQuestManager::RegisterQuest(DWORD dwQuestID, DWORD dwQuest)
 {
-    CQuestBase* pQuest = (CQuestBase*)(DWORD_PTR)dwArg2;
+    CQuestBase* pQuest = (CQuestBase*)(DWORD_PTR)dwQuest;
     if (pQuest->IsEvent())
     {
         g_vecEventObject.push_back(pQuest);
     }
     else
     {
-        Quest::CQuestManager::QuestMap::iterator it = m_mapQuest.find(dwArg1);
+        Quest::CQuestManager::QuestMap::iterator it = m_mapQuest.find(dwQuestID);
         if (it != m_mapQuest.end())
         {
             // "RegisterQuest error: the quest is not registered or a duplicate quest"
-            return LogPrintf(0x1000000,
-                             "RegisterQuest\xBF\xA1\xB7\xAF : \xC4\xF9\xBD\xBA\xC6\xAE \xB5\xEE"
-                             "\xB7\xCF \xC0\xCC \xBE\xC8\xB5\xC7\xBE\xFA\xB0\xC5\xB3\xAA \xC1\xDF"
-                             "\xBA\xB9 \xC4\xF9\xBD\xBA\xC6\xAE  [%d][%s]",
-                             dwArg1, pQuest->GetName());
+            LogPrintf(0x1000000,
+                      "RegisterQuest\xBF\xA1\xB7\xAF : \xC4\xF9\xBD\xBA\xC6\xAE \xB5\xEE"
+                      "\xB7\xCF \xC0\xCC \xBE\xC8\xB5\xC7\xBE\xFA\xB0\xC5\xB3\xAA \xC1\xDF"
+                      "\xBA\xB9 \xC4\xF9\xBD\xBA\xC6\xAE  [%d][%s]",
+                      dwQuestID, pQuest->GetName());
+            return;
         }
-        m_mapQuest.insert(Quest::CQuestManager::QuestMap::value_type(dwArg1, pQuest));
+        m_mapQuest.insert(Quest::CQuestManager::QuestMap::value_type(dwQuestID, pQuest));
         if (pQuest->IsAutoQuest())
             g_vecAutoQuest.push_back(pQuest);
     }
-    // eax: the BYTE of slot 12 over what the call left in the upper bytes.
-    int nGlobal = pQuest->IsGlobalEvent();
-    if ((BYTE)nGlobal != 1)
-        return nGlobal;
-    g_vecGlobalEventID.push_back(dwArg1);
-    return VectorEnd(g_vecGlobalEventID);
+    // The low byte of slot 12's result is compared.
+    if ((BYTE)pQuest->IsGlobalEvent() == 1)
+        g_vecGlobalEventID.push_back(dwQuestID);
 }
 
 int Quest::CQuestManager::CheckEventSlot0(DWORD dwID, DWORD dwArg)
@@ -114,9 +99,9 @@ int Quest::CQuestManager::Sub580100(DWORD dwQuestID)
     return m_pEventHandler->CheckQuest5(dwQuestID);
 }
 
-int Quest::CQuestManager::Sub580130(DWORD dwArg1)
+int Quest::CQuestManager::GetQuestMinLevel(DWORD dwQuestID)
 {
-    CQuestBase* pQuest = FindQuest(dwArg1);
+    CQuestBase* pQuest = FindQuest(dwQuestID);
     if (!pQuest)
         return 0;
     return pQuest->GetMinLevel();
@@ -125,17 +110,18 @@ int Quest::CQuestManager::Sub580130(DWORD dwArg1)
 int Quest::CQuestManager::Sub580150(DWORD dwArg1, DWORD dwArg2)
 {
     Quest::CQuestManager::ValueMap& map = m_mapValue;
-    if (map.find(dwArg1) == map.end())
+    Quest::CQuestManager::ValueMap::iterator it = map.find(dwArg1);
+    if (it == map.end())
     {
         if ((int)dwArg2 <= 0)
             return BSAssertFail();
-        std::pair<Quest::CQuestManager::ValueMap::iterator, bool> result =
-            map.insert(Quest::CQuestManager::ValueMap::value_type(dwArg1, dwArg2));
-        return (int)(INT_PTR)&result;
+        map.insert(Quest::CQuestManager::ValueMap::value_type(dwArg1, dwArg2));
+        return TRUE;
     }
-    DWORD& dwValue = map[dwArg1];
-    dwValue += dwArg2;
-    return (int)(INT_PTR)&dwValue;
+    it->second += dwArg2;
+    // TRUE: the original leaves a stack or value address (non-zero); Quest::CGameServer::vf22
+    // passes it on and no call of slot 22 tests it.
+    return TRUE;
 }
 
 int Quest::CQuestManager::Sub5801E0(DWORD dwArg1)
@@ -146,7 +132,7 @@ int Quest::CQuestManager::Sub5801E0(DWORD dwArg1)
     return (int)it->second;
 }
 
-int Quest::CQuestManager::Sub580240(DWORD dwArg2, DWORD dwArg1)
+void Quest::CQuestManager::Sub580240(DWORD dwArg2, DWORD dwArg1)
 {
     std::vector<DWORD>& vec = m_vecValue;
     for (std::vector<DWORD>::iterator it = vec.begin(); it != vec.end(); ++it)
@@ -161,11 +147,7 @@ int Quest::CQuestManager::Sub580240(DWORD dwArg2, DWORD dwArg1)
             vec.erase(it);
     }
     if (dwArg2)
-    {
         vec.push_back(dwArg1);
-        return VectorEnd(vec);
-    }
-    return (int)(INT_PTR)&vec;
 }
 
 int Quest::CQuestManager::Sub5802D0(DWORD dwArg1)
@@ -282,7 +264,9 @@ int Quest::CQuestManager::OnQuestDataJob(DWORD dwQuestID, CGObjPC* pPC, int nKin
         }
         (*it)->RaiseEvent(dwArg1, nFive, nKind, dwPlayer);
     }
-    return VectorEnd(g_vecEventObject);
+    // eax leftover (the end of the event vector) not used: the only call that raises to every
+    // quest (EventArg 0x5F7730) overwrites eax.
+    return 0;
 }
 
 int Quest::CQuestManager::OnQuestAdded(DWORD dwQuestID, CGObjPC* pPC)

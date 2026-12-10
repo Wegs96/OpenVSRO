@@ -20,7 +20,7 @@ struct sDisplayEffect;
 // list of drawers (terrain, characters, items, the status line, the AI) into a memory bitmap
 // while the server window is in the foreground; the rising texts of the game objects
 // (sDisplayEffect, DisplayEffect.h); a command line under the map. CGame::Update calls
-// DisplayWindowGame_Update while the ini value DisplayWindowUpdate is 1.
+// CDisplayWindow::DrawFrame while the ini value DisplayWindowUpdate is 1.
 
 // Two bases (the window and CSingletonT): the member pointers are 8 bytes (function, this
 // adjustment), as in the binary.
@@ -81,14 +81,13 @@ public:
     // bitmap, the command line with a 9 point "arial". FALSE when the window fails.
     BYTE Create(HINSTANCE hInstance, HWND hParent);
 
-    // sub_565C10 (__stdcall; DisplayWindowGame_Update): while the server window is in the
+    // sub_565C10 (__stdcall; CDisplayWindow::DrawFrame): while the server window is in the
     // foreground and DrawInterval ms passed since the last frame: the commands of the command
     // list, the map cleared, every drawer that is on, the rising texts, the window redrawn.
     void DrawFrame();
 
-    // sub_568090 (window in edx, place in ecx; __cdecl; DisplayWindowGame_AddEffect): a rising
-    // text at the place (259 characters at most, asserted beyond).
-    void AddEffect(GOBJ_PLACE* pPlace, const char* pszFormat, va_list args);
+    // A rising text at the place (259 characters at most, asserted beyond).
+    void AddEffect(const GOBJ_PLACE& place, const char* pszFormat, ...);    // 0x568090
 
 protected:
     // The message handlers.
@@ -248,6 +247,9 @@ struct sDisplayEffect
 
     // 0xCE2208 "sDisplayEffect" (dynamic initializer 0x568640, atexit 0x568700).
     static CChunkAllocatorST<sDisplayEffect> s_Pool;
+    // The pool getter (marked in use) and release (an effect in use goes back; *ppEffect = NULL).
+    static sDisplayEffect* New();                           // 0x564140
+    static void Delete(sDisplayEffect** ppEffect);          // 0x564150
 };
 
 C_ASSERT(FIELD_OFFSET(sDisplayEffect, m_strText) == 0x08);
@@ -260,8 +262,3 @@ C_ASSERT(sizeof(sDisplayEffect) == 0x40);
 
 C_ASSERT(FIELD_OFFSET(CChunkAllocatorST<sDisplayEffect>, m_strName) == 0x40);
 
-// sub_564140: an effect of the pool, marked in use.
-sDisplayEffect* DisplayEffect_New();
-
-// sub_564150 (the pointer in esi): an effect in use goes back to the pool; *ppEffect = NULL.
-void DisplayEffect_Delete(sDisplayEffect** ppEffect);

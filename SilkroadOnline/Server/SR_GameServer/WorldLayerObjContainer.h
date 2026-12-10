@@ -179,9 +179,8 @@ public:
     // CGameWorld::GetWorldContextController; CGameWorldLayer slots 2 / 3 (GetData / SetData), +8 the
     // objects (GetUsers), +0x34 the event handlers (GetEventHandlers): GameWorld.h.
     // sub_530C70 (__stdcall; g_pMap asserted by the caller): the region of the world / layer, NULL
-    // without one. Region slots 3 (+0xC, enter: object, old region), 6 (+0x18, the link of the
-    // place), 11 (+0x2C); +0x10 points to the region ID.
-    static void* FindRegion(DWORD* pdwWorldLayer, WORD wRegionID); // 0x530C70
+    // without one. +0x10 points to the region ID.
+    static CRegion* FindRegion(DWORD* pdwWorldLayer, WORD wRegionID); // 0x530C70
     // sub_530F40 (__cdecl): the regions of the server (g_wGameServerIndex) in *pVec, then only those
     // of the instance world wWorldID are kept; the count.
     static int GetServerRegionsOfWorld(WORD wWorldID, std::vector<DWORD>* pVec); // 0x530F40
@@ -231,11 +230,6 @@ extern MapDataMap g_mapMapData;     // 0xCD7DF0
 // sub_530C70 (__stdcall; g_pMap asserted by the caller): the region of the world / layer, NULL
 // without one (GObj.h). sub_530A00: CMap::FitPlace (GItem.h). sub_531180: CMap::CollectCells
 // (GSkillObject.h). sub_530910: CMap::SetGameServerOnline (GameServerExtern.h).
-
-// sub_533030 (vector in eax): the IDs of the reference regions of the server index; the count
-// (a vector that is not empty is asserted).
-int GameReferenceData_GetServerRegions(std::vector<DWORD>* pVec, void* pRefData,
-                                       int nServerIndex);
 
 // ---------------------------------------------------------------------------------------------
 // CWorldMap (WorldMap.h): these calls of CMap are defined in WorldMap.cpp. The region wrappers

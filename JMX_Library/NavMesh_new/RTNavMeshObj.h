@@ -95,7 +95,7 @@ struct SNavObjGrid
 {
     // sub_9B3480 (archive in eax, grid in ecx; CRTNavMeshObj::Save): the origin, the size and
     // the cell count, then per cell the entry count and the WORD +04 of every entry (the edge
-    // pointers are not written). eax: the cell vector (the caller ignores it).
+    // pointers are not written).
     void Save(CJArchiveFm* pArchive) const;
     // sub_9B3270 (archive in eax; grid, edges pushed; CRTNavMeshObj::Load): the origin, the
     // size, the cell count, then per cell the entry count and the WORD index of every entry
@@ -313,7 +313,7 @@ public:
     // sub_9BA770 (__fastcall mesh, file manager; path pushed): rewrites the mesh of the file:
     // the header and the first dwKeepSize bytes of the old file are kept, Save writes the mesh
     // behind them, then the header (with the new flags) again at the start. FALSE for no mesh
-    // or when a file does not open (see BUG(GS-3310)).
+    // or when a file does not open.
     static BOOL SaveFile(CRTNavMeshObj* pMesh, IFileManager* pFileManager,
                          const char* pszPath);
     // sub_9B9EF0 (pC in ebx, pB in edi, pA in esi; the builder): the triangle is good: A and B

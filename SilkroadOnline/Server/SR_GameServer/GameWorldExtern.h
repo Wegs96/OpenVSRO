@@ -31,7 +31,7 @@ class CGameWorldMgr;
 
 class CGuildManager;
 
-class CGameReferenceData;
+class CReferenceData;
 
 class CShardDB;
 
@@ -52,12 +52,6 @@ class CEventArg;
 inline CEventHandlers* CGObj::GetEventHandler()
 {
     return GObj_Cast(this)->GetEventHandlers();
-}
-
-inline void GObjEventHandler_Fire(CEventHandlers* pHandlers, int nKind, int nEvent,
-                                  CEventArg* pArg)
-{
-    pHandlers->Fire(nKind, nEvent, pArg);
 }
 
 // slot 335 (+0x53C): 1 for a player of the +0x22A8 map; then CGCharSkillBlock::AddHarmonySkills
@@ -103,27 +97,6 @@ GAME_SINGLETON_GETTER(CPublicInstanceWorldMgr, GetSingleton_CPublicInstanceWorld
 // ---------------------------------------------------------------------------------------------
 // Provided by GS121 (the reference data) / GS125 (the database)
 
-// sub_425CD0 (map +0xD0 in eax; GameRefData.cpp): the reference entry of the ID, NULL without one.
-const BYTE* GameReferenceData_Find0D0(CGameReferenceData* pRef, DWORD dwID);
-
-// sub_431590 (region in eax; GameRefData.cpp): of the entries of the map +0xB8 whose region
-// (pointer +20, not 0) is a field region and whose reference object (+30) is a structure
-// (TypeID 1-4), the one nearest to the region in region steps (the first of equal ones); NULL
-// when there is none.
-const BYTE* GameReferenceData_FindNearestStruct(const WORD* pRegion);
-
-// sub_51D260 (__stdcall; sub_51A5B0, CGameWorld_Siege::vf36, sub_601400, sub_601C90;
-// GameRefData.cpp): a random one of the entries of the map +0xB8 whose reference object is a
-// structure of the fortress kind: mode 1 TypeID 1-4-1-1 with the WORD +0x48 equal to wValue
-// (for wValue 1 also the fortress ID of the object's code name equal to dwFortressID), mode 2
-// TypeID 1-4-1-2 with the WORD +0x48 equal to wValue. NULL without one; another mode asserts.
-const BYTE* GameReferenceData_PickFortressStruct(CGameReferenceData* pRef, WORD wValue,
-                                                 BYTE byMode, DWORD dwFortressID);
-
-// sub_51D0B0 (reference data in eax, name pushed; GameRefData.cpp): the entry of the name in the
-// map +0xA98 of the configuration values (name -> record: value +0x40, type +0x5C), NULL
-// without one.
-const BYTE* GameReferenceData_FindConfig(CGameReferenceData* pRef, const std::string& strName);
 
 // sub_51CF70 (__stdcall name by value, out; GameRefData.cpp): the INT32 value of the
 // configuration entry of the name into *pnValue; a missing entry asserts twice, another type
@@ -148,20 +121,8 @@ BOOL GameReferenceData_GetConfigInt(const char* pszName, int* pnValue);
 // The CCmdSrcNet of a player (+0x188).
 class CCmdSrcNet;
 
-// sub_411560 (slot 374 then sub_411440): 1 when the character holds an entry of the kind for
-// the reference ID; sub_4115A0: that entry (vf4 +0x10: its time, vf5 +0x14: its instance).
-int GObjChar_HasEntry(CGObjPC* pPC, int nKind, DWORD dwRefID);
-
 // The entry is the timed job: vf4 / vf5 are CTimedJob::GetTimeToKeep / GetData1 (LINKGAP pass).
 class CTimedJob;
-
-CTimedJob* GObjChar_FindEntry12(CGObjPC* pPC, DWORD dwRefID);
-
-// sub_425E10 (world ID, reference data): the reference ID of the game world (0 without one);
-// sub_425E30: the reference entry of the game world (its DWORD +8 is the ID). GameRefData.cpp.
-DWORD GameReferenceData_GetWorldRefID(WORD wWorldID, CGameReferenceData* pRef);
-
-const BYTE* GameReferenceData_FindWorld(CGameReferenceData* pRef, WORD wWorldID);
 
 // j_STL_vector_Xran_128 (world, instance ID): the layer (m_dwInstanceID +0x70), NULL when there
 // is none: CGameWorld::GetLayer. The world's +4 holds its reference (WORD +0x24: the level
@@ -194,8 +155,7 @@ C_ASSERT(sizeof(ASSOCIATION_REPUTATION) == 0x14);
 // +0x38 / +0x44, AssociationReputationMgr.h).
 typedef std::list<CGObjPC*> GuildWarTempleUserList;
 
-// The suspected users (0xD6A964, CUserMsgDumpMgr, UserMsgDumpMgr.h): sub_5273C0 registers,
-// sub_527420 unregisters the JID.
+// The suspected users (0xD6A964, CUserMsgDumpMgr, UserMsgDumpMgr.h).
 class CUserMsgDumpMgr;
 
 typedef CUserMsgDumpMgr CSuspectUserManager;
@@ -206,10 +166,6 @@ typedef CUserMsgDumpMgr CSuspectUserManager;
 
 GAME_SINGLETON_GETTER(CSuspectUserManager, GetSingleton_CSuspectUserManager,
                       g_pSuspectUserManager)                                            // 0x41D0D0
-
-void SuspectUserManager_Register(CSuspectUserManager* pMgr, DWORD dwJID);
-
-void SuspectUserManager_Unregister(CSuspectUserManager* pMgr, DWORD dwJID);
 
 // sub_676AA0 (the jump target of sub_41B320, the 0x34FE packet) is
 // CGame_ScheduleExecutor::OnMsg34FE (GameSJ_TempleOfSelkisAndNeithGate.h, chunk 111).

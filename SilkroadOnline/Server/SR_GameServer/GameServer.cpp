@@ -43,7 +43,6 @@ static const char* const s_pszLoopLog = "EndlessLoopChecker.log";
 
 bool CGameServer::IsProcessRunning(std::string strName)
 {
-    // BUG(GS-002): the snapshot handle is never closed.
     HANDLE hSnapshot = CreateToolhelp32Snapshot(TH32CS_SNAPALL, 0);
     PROCESSENTRY32 pe;
     pe.dwSize = sizeof(pe);
@@ -52,8 +51,12 @@ bool CGameServer::IsProcessRunning(std::string strName)
     {
         std::string strExe(pe.szExeFile, strlen(pe.szExeFile));
         if (strName.find(strExe.c_str(), 0, strExe.size()) != std::string::npos)
+        {
+            CloseHandle(hSnapshot);
             return true;
+        }
     }
+    CloseHandle(hSnapshot);
     return false;
 }
 
@@ -75,10 +78,13 @@ DWORD WINAPI CGameServer::EndlessLoopCheckerThread(LPVOID)
         volatile LONG lTick = 0;
         InterlockedExchange(&lTick, g_pMainProcess->m_dwLoopTick);
         DWORD dwTick = (DWORD)lTick;
-        // BUG(GS-001): until the main process' loop has turned once (tick 0) the thread spins
-        // without sleeping.
+        // Until the main process' loop has turned once (tick 0) the thread sleeps and checks
+        // again (the binary jumps back without sleeping and spins).
         if (!dwTick)
+        {
+            Sleep(1000);
             continue;
+        }
         if (dwStuckTick)
         {
             if (dwPrevStuckTick != dwTick)

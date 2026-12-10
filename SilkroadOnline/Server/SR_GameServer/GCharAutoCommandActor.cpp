@@ -19,6 +19,7 @@
 #include "SR_GameServer/GameServerExtern.h"
 #include "SR_GameServer/GameWorldExtern.h"
 #include "SR_GameServer/SkillData.h"
+#include "SR_GameServer/skill/SkillGlobal.h"     // SKILLPTR_att
 #include "SR_GameServer/ZoeZoeRnd.h"
 
 #include <string.h>
@@ -31,67 +32,30 @@ namespace
 {
 
 // The skill data of the reference map (+0x888): the _RefSkill row, then the parsed parameters.
-inline const RefSkill* SkillRow(const CSkillData* pSkill)
+inline const RefSkill* SkillRow(const RefSkill* pSkill)
 {
-    return reinterpret_cast<const RefSkill*>(pSkill);
+    return pSkill;
 }
 
 // A parameter pointer (RefSkill::m_apParamValue, SKILLPTR_* place nOffset) as a DWORD.
-inline DWORD SkillExt(const CSkillData* pSkill, int nOffset)
+inline DWORD SkillExt(const RefSkill* pSkill, int nOffset)
 {
     return (DWORD)SkillRow(pSkill)->ParamValueAt(nOffset);
 }
 
 // +0x250 / +0x4E8 / +0x50C: a pointer to a DWORD (a parameter ID or a range bonus), NULL without.
-inline const DWORD* SkillExtPtr(const CSkillData* pSkill, int nOffset)
+inline const DWORD* SkillExtPtr(const RefSkill* pSkill, int nOffset)
 {
     return SkillRow(pSkill)->ParamValueAt(nOffset);
 }
 
 // sub_404CA0 + sub_46C1F0: the skill of the reference data, NULL for an unknown ID.
-const CSkillData* FindRefSkill(DWORD dwSkillID)
+const RefSkill* FindRefSkill(DWORD dwSkillID)
 {
     const CReferenceData::RefSkillMap& skills =
-        reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData())->m_mapSkill;
+        GetSingleton_CGameReferenceData()->m_mapSkill;
     CReferenceData::RefSkillMap::const_iterator it = skills.find(dwSkillID);
-    return it == skills.end() ? NULL : reinterpret_cast<const CSkillData*>(it->second);
-}
-
-// The target block of a cast (sub_5AA0B0).
-inline DWORD& TargetSkillID(BYTE* pTarget)
-{
-    return *(DWORD*)(pTarget + 0x08);
-}
-
-inline BYTE& TargetFlags(BYTE* pTarget)
-{
-    return *(pTarget + 0x0C);
-}
-
-inline DWORD TargetID(BYTE* pTarget)
-{
-    return *(DWORD*)(pTarget + 0x10);
-}
-
-// +0x3C: std::vector of 8-byte entries (the game ID first); +0x40 first, +0x44 last.
-inline DWORD TargetListSize(BYTE* pTarget)
-{
-    const BYTE* pFirst = *(BYTE**)(pTarget + 0x40);
-    if (!pFirst)
-        return 0;
-    return (DWORD)((*(BYTE**)(pTarget + 0x44) - pFirst) >> 3);
-}
-
-// sub_4AF480 (the vector in ecx): the first entry (the checked iterator throws on an empty one).
-inline DWORD TargetListFront(BYTE* pTarget)
-{
-    BYTE* pFirst = *(BYTE**)(pTarget + 0x40);
-    BYTE* pLast = *(BYTE**)(pTarget + 0x44);
-    if (pFirst > pLast)
-        throw std::invalid_argument("invalid vector<T> argument");
-    if (pFirst == pLast)
-        throw std::out_of_range("invalid vector<T> subscript");
-    return *(DWORD*)pFirst;
+    return it == skills.end() ? NULL : it->second;
 }
 
 inline CGCharSkillBlock* SkillBlockOf(CGObjChar* pChar)
@@ -102,7 +66,7 @@ inline CGCharSkillBlock* SkillBlockOf(CGObjChar* pChar)
 // The range of a skill (inlined four times): the skill range (or the default range of the
 // character, with the bonus +0x250 when bWithExtra), the parameters +0x50C / +0x4E8, reduced by
 // parameter 183 (percent), then added to the minimum / maximum range of the command.
-void AddSkillRange(sAutoCommand* pCmd, CGObjChar* pOwner, const CSkillData* pSkill,
+void AddSkillRange(sAutoCommand* pCmd, CGObjChar* pOwner, const RefSkill* pSkill,
                    BOOL bWithExtra)
 {
     float fRange;
@@ -166,20 +130,8 @@ inline int RadiusSum(CGObjChar* pFirst, CGObjChar* pSecond)
 // CGCharAutoCommandActor: the handlers
 
 
-// The object of the skill block +0x1E0 (CGObjChar +0xC10): its +0x18 -> +0x64 block keeps the
-// time (+8) and the target (+0x10) of the last cast.
-inline BYTE*& SkillBlockC10(CGObjChar* pChar)
-{
-    return *(BYTE**)((BYTE*)&pChar->m_SkillBlock + 0x1E0);
-}
-
-inline BYTE* CastInfoOf(BYTE* pObj)
-{
-    return *(BYTE**)(*(BYTE**)(pObj + 0x18) + 0x64);
-}
-
 // Pushes the 0x7070 cast of the target block to the command source of the owner.
-BOOL PushCast(CGObjChar* pOwner, BYTE* pTarget)
+BOOL PushCast(CGObjChar* pOwner, Skill::sSkillPreEngageData* pTarget)
 {
     CMsg* pMsg = pOwner->m_pCmdSource->AllocCmdMsg(0x7070);
     ((Skill::sSkillPreEngageData*)pTarget)->Write(pMsg);
@@ -276,19 +228,21 @@ void sAutoCommand::Release()
     }
     m_bInUse = 0;
     if (m_pTarget)
-        SkillTargetBlock_Delete(&m_pTarget);
+        Skill::sSkillPreEngageData::Delete(&m_pTarget);
     ResetFields();
     g_AutoCommandPool.Free(this);
 }
 
-sAutoCommand* AutoCommand_New()
+// sub_4AC910
+sAutoCommand* sAutoCommand::New()
 {
     sAutoCommand* pCmd = g_AutoCommandPool.Alloc();
     pCmd->m_bInUse = 1;
     return pCmd;
 }
 
-void AutoCommand_Free(sAutoCommand** ppCmd)
+// sub_4AC920
+void sAutoCommand::Delete(sAutoCommand** ppCmd)
 {
     sAutoCommand* pCmd = *ppCmd;
     if (!pCmd)
@@ -297,17 +251,17 @@ void AutoCommand_Free(sAutoCommand** ppCmd)
     {
         pCmd->m_bInUse = 0;
         if (pCmd->m_pTarget)
-            SkillTargetBlock_Delete(&pCmd->m_pTarget);
+            Skill::sSkillPreEngageData::Delete(&pCmd->m_pTarget);
         pCmd->ResetFields();
         g_AutoCommandPool.Free(pCmd);
     }
     *ppCmd = NULL;
 }
 
-void AutoCommand_SetState(sAutoCommand* pCmd, int nState)
+void sAutoCommand::SetState(int nState)
 {
-    pCmd->m_nState = nState;
-    pCmd->m_dwStateTime = GetTickCount();
+    m_nState = nState;
+    m_dwStateTime = GetTickCount();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -352,7 +306,7 @@ CGCharAutoCommandActor::PFN_HANDLER& CGCharAutoCommandActor::HandlerAt(BYTE byTy
 void CGCharAutoCommandActor::ClearCommands()
 {
     for (CommandList::iterator it = m_listCmd.begin(); it != m_listCmd.end(); ++it)
-        AutoCommand_Free(&*it);
+        sAutoCommand::Delete(&*it);
     m_listCmd.clear();
 }
 
@@ -362,7 +316,7 @@ void CGCharAutoCommandActor::PopFront()
         BSAssertFail();
     sAutoCommand* pCmd = m_listCmd.front();
     m_listCmd.erase(m_listCmd.begin());
-    AutoCommand_Free(&pCmd);
+    sAutoCommand::Delete(&pCmd);
 }
 
 void CGCharAutoCommandActor::PopBack()
@@ -371,7 +325,7 @@ void CGCharAutoCommandActor::PopBack()
         BSAssertFail();
     sAutoCommand* pCmd = m_listCmd.back();
     m_listCmd.erase(--m_listCmd.end());
-    AutoCommand_Free(&pCmd);
+    sAutoCommand::Delete(&pCmd);
 }
 
 BOOL CGCharAutoCommandActor::IsChainRunning()
@@ -486,13 +440,13 @@ BOOL CGCharAutoCommandActor::RunInstant(sAutoCommand* pCmd, WORD* pwError)
     }
     if (SkillRow(pCmd->m_pSkill)->Basic_Activity == 2)
         return FALSE;
-    AutoCommand_SetState(pCmd, AUTO_CMD_STATE_INIT);
+    pCmd->SetState(AUTO_CMD_STATE_INIT);
     if (!(this->*HandlerAt(pCmd->m_byType))(pCmd, pwError))
     {
         *pwError = 0x4004;
         return TRUE;
     }
-    AutoCommand_SetState(pCmd, AUTO_CMD_STATE_EXECUTE);
+    pCmd->SetState(AUTO_CMD_STATE_EXECUTE);
     (this->*HandlerAt(pCmd->m_byType))(pCmd, pwError);
     return TRUE;
 }
@@ -504,7 +458,7 @@ WORD CGCharAutoCommandActor::Push(sAutoCommand* pCmd)
     WORD wError = 0;
     if (RunInstant(pCmd, &wError))
     {
-        AutoCommand_Free(&pCmd);
+        sAutoCommand::Delete(&pCmd);
         return wError;
     }
     if (!m_listCmd.size())
@@ -591,11 +545,11 @@ void CGCharAutoCommandActor::OnRequest(CMsg* pMsg, BOOL bReject)
         return;
     }
 
-    sAutoCommand* pCmd = AutoCommand_New();
+    sAutoCommand* pCmd = sAutoCommand::New();
     pCmd->m_byType = byType;
     m_dwRequestTime = GetTickCount();
     DWORD dwSkillID = 0;
-    const CSkillData* pSkill = NULL;
+    const RefSkill* pSkill = NULL;
     if (pCmd->m_byType == AUTO_CMD_SKILL || pCmd->m_byType == AUTO_CMD_CANCEL_BUFF)
     {
         pMsg->Read(dwSkillID);
@@ -618,13 +572,13 @@ void CGCharAutoCommandActor::OnRequest(CMsg* pMsg, BOOL bReject)
         pCmd->m_pSkill = pSkill;
     }
 
-    pCmd->m_pTarget = SkillTargetBlock_New();
-    ((Skill::sSkillPreEngageData*)pCmd->m_pTarget)->Read(pMsg, 1);
-    if ((TargetFlags(pCmd->m_pTarget) & 1) && TargetListSize(pCmd->m_pTarget) > 1)
+    pCmd->m_pTarget = Skill::sSkillPreEngageData::New();
+    pCmd->m_pTarget->Read(pMsg, 1);
+    if ((pCmd->m_pTarget->byFlag & 1) && pCmd->m_pTarget->vecTargets.size() > 1)
         BSAssertFail();
-    AutoCommand_SetState(pCmd, AUTO_CMD_STATE_NEW);
+    pCmd->SetState(AUTO_CMD_STATE_NEW);
     if (m_pOwner->GetBodyMode() == 6)
-        TargetFlags(pCmd->m_pTarget) |= 0x10;
+        pCmd->m_pTarget->byFlag |= 0x10;
 
     if (pCmd->m_byType == AUTO_CMD_SKILL)
     {
@@ -654,9 +608,9 @@ void CGCharAutoCommandActor::OnRequest(CMsg* pMsg, BOOL bReject)
     {
         sAutoCommand* pFirst = m_listCmd.front();
         if (pFirst->m_byType == AUTO_CMD_PICKUP
-            && TargetID(pFirst->m_pTarget) == TargetID(pCmd->m_pTarget))
+            && pFirst->m_pTarget->dwTargetID == pCmd->m_pTarget->dwTargetID)
         {
-            AutoCommand_Free(&pCmd);
+            sAutoCommand::Delete(&pCmd);
             if (m_pOwner->IsPC() == 1)
                 SendResult(3, 0x4004);
             return;
@@ -667,7 +621,7 @@ void CGCharAutoCommandActor::OnRequest(CMsg* pMsg, BOOL bReject)
         WORD wError = Push(pCmd);
         if (wError)
         {
-            AutoCommand_Free(&pCmd);
+            sAutoCommand::Delete(&pCmd);
             SendResult(3, wError);
             return;
         }
@@ -677,7 +631,7 @@ void CGCharAutoCommandActor::OnRequest(CMsg* pMsg, BOOL bReject)
     return;
 
 Fail:
-    AutoCommand_Free(&pCmd);
+    sAutoCommand::Delete(&pCmd);
     SendResult(3, 0x4004);
 }
 
@@ -686,7 +640,7 @@ Fail:
 
 BOOL CGCharAutoCommandActor::CheckTarget(sAutoCommand* pCmd)
 {
-    BYTE* pTarget = pCmd->m_pTarget;
+    Skill::sSkillPreEngageData* pTarget = pCmd->m_pTarget;
     if (!pTarget)
         return FALSE;
 
@@ -695,7 +649,7 @@ BOOL CGCharAutoCommandActor::CheckTarget(sAutoCommand* pCmd)
     case AUTO_CMD_ATTACK:
     {
         DWORD dwSkillID = m_pOwner->m_SkillBlock.GetBasicAttackSkillID();
-        TargetSkillID(pCmd->m_pTarget) = dwSkillID;
+        pCmd->m_pTarget->dwSkillID = dwSkillID;
         WORD wError = Skill_CheckTargets(m_pOwner, pCmd->m_pTarget, FindRefSkill(dwSkillID));
         if (!wError)
             return TRUE;
@@ -705,7 +659,7 @@ BOOL CGCharAutoCommandActor::CheckTarget(sAutoCommand* pCmd)
     }
     case AUTO_CMD_SKILL:
     {
-        TargetSkillID(pCmd->m_pTarget) = SkillRow(pCmd->m_pSkill)->ID;
+        pCmd->m_pTarget->dwSkillID = SkillRow(pCmd->m_pSkill)->ID;
         WORD wError = Skill_CheckTargets(m_pOwner, pCmd->m_pTarget, pCmd->m_pSkill);
         if (!wError)
             return TRUE;
@@ -715,9 +669,9 @@ BOOL CGCharAutoCommandActor::CheckTarget(sAutoCommand* pCmd)
     }
     case AUTO_CMD_PICKUP:
     {
-        if (!TargetListSize(pTarget))
+        if (!pTarget->vecTargets.size())
             return FALSE;
-        CGObj* pObj = (CGObj*)CGame::FindObjectByID(TargetListFront(pTarget));
+        CGObj* pObj = (CGObj*)CGame::FindObjectByID(pTarget->vecTargets.at(0).dwGameID);
         // +0x14C of an item: its owner (being picked up).
         if (!pObj || !pObj->IsItem() || *(CGObj**)((BYTE*)pObj + 0x14C))
             return FALSE;
@@ -729,9 +683,9 @@ BOOL CGCharAutoCommandActor::CheckTarget(sAutoCommand* pCmd)
     }
     case AUTO_CMD_TRACE:
     {
-        if (!TargetListSize(pTarget))
+        if (!pTarget->vecTargets.size())
             return FALSE;
-        CGObj* pObj = (CGObj*)CGame::FindObjectByID(TargetListFront(pTarget));
+        CGObj* pObj = (CGObj*)CGame::FindObjectByID(pTarget->vecTargets.at(0).dwGameID);
         if (!pObj || !pObj->IsPC())
             return FALSE;
         if (pObj->GetLifeState() == 3 || pObj->GetLifeState() == 2)
@@ -754,7 +708,7 @@ BOOL CGCharAutoCommandActor::HasSkill(sAutoCommand* pCmd)
                != NULL;
 }
 
-float AutoCmd_GetDistance(CGObj* pTarget, CGCharAutoCommandActor* pActor)
+float CGCharAutoCommandActor::GetDistanceTo(CGObj* pTarget)
 {
     if (!pTarget)
     {
@@ -765,7 +719,7 @@ float AutoCmd_GetDistance(CGObj* pTarget, CGCharAutoCommandActor* pActor)
     vTo.x = pTarget->GetPlace().x;
     vTo.y = pTarget->GetPlace().y;
     vTo.z = pTarget->GetPlace().z;
-    CGObjChar* pOwner = pActor->m_pOwner;
+    CGObjChar* pOwner = m_pOwner;
     Vector3 vFrom;
     vFrom.x = pOwner->GetPlace().x;
     vFrom.y = pOwner->GetPlace().y;
@@ -883,8 +837,8 @@ BOOL CGCharAutoCommandActor::HandleAttack(sAutoCommand* pCmd, WORD* pwError)
             return FALSE;
         if (m_pOwner->GetMotionState() == 15)
             return FALSE;
-        TargetSkillID(pCmd->m_pTarget) = m_pOwner->m_SkillBlock.GetBasicAttackSkillID();
-        const CSkillData* pSkill = FindRefSkill(TargetSkillID(pCmd->m_pTarget));
+        pCmd->m_pTarget->dwSkillID = m_pOwner->m_SkillBlock.GetBasicAttackSkillID();
+        const RefSkill* pSkill = FindRefSkill(pCmd->m_pTarget->dwSkillID);
         if (!pSkill)
         {
             SkillBlockOf(m_pOwner)->SendError(0x3003);
@@ -896,7 +850,7 @@ BOOL CGCharAutoCommandActor::HandleAttack(sAutoCommand* pCmd, WORD* pwError)
             SkillBlockOf(m_pOwner)->SendError(wError);
             return FALSE;
         }
-        CGObjChar* pTarget = CGame::FindObjectByID(TargetID(pCmd->m_pTarget));
+        CGObjChar* pTarget = CGame::FindObjectByID(pCmd->m_pTarget->dwTargetID);
         if (!pTarget)
             return FALSE;
         if (pTarget->IsSiegeStruct())
@@ -914,7 +868,7 @@ BOOL CGCharAutoCommandActor::HandleAttack(sAutoCommand* pCmd, WORD* pwError)
         AddSkillRange(pCmd, m_pOwner, pSkill, FALSE);
         if (pTarget->IsSiegeStruct() == 1)
             SetWeaponRange(pCmd);
-        AutoCommand_SetState(pCmd, AUTO_CMD_STATE_APPROACH);
+        pCmd->SetState(AUTO_CMD_STATE_APPROACH);
         return TRUE;
     }
 
@@ -933,14 +887,14 @@ BOOL CGCharAutoCommandActor::HandleAttack(sAutoCommand* pCmd, WORD* pwError)
             SkillBlockOf(m_pOwner)->SendError(wError);
             return FALSE;
         }
-        if (IsInRange(TargetID(pCmd->m_pTarget), (int)pCmd->m_fMaxRange))
+        if (IsInRange(pCmd->m_pTarget->dwTargetID, (int)pCmd->m_fMaxRange))
         {
             StopNavigator(FALSE);
             if (!CheckSkillPreEngageCondition_2(m_pOwner, pCmd->m_pTarget, 0x81, NULL))
-                AutoCommand_SetState(pCmd, AUTO_CMD_STATE_EXECUTE);
+                pCmd->SetState(AUTO_CMD_STATE_EXECUTE);
             return TRUE;
         }
-        DWORD dwTargetID = TargetID(pCmd->m_pTarget);
+        DWORD dwTargetID = pCmd->m_pTarget->dwTargetID;
         if (m_pOwner->m_AutoNavigator.m_dwTargetID != dwTargetID)
         {
             m_pOwner->m_AutoNavigator.SetTarget(dwTargetID, (WORD)pCmd->m_fMinRange,
@@ -951,15 +905,17 @@ BOOL CGCharAutoCommandActor::HandleAttack(sAutoCommand* pCmd, WORD* pwError)
 
     case AUTO_CMD_STATE_EXECUTE:
     {
-        BYTE* pObj = SkillBlockC10(m_pOwner);
-        if (pObj)
+        // The summon of the skill block (its hawk block keeps the time and the target).
+        Skill::sSkillActor* pSummon = m_pOwner->m_SkillBlock.m_pSummonAction;
+        if (pSummon)
         {
-            *(DWORD*)(CastInfoOf(pObj) + 0x08) = GetTickCount();
-            *(DWORD*)(CastInfoOf(pObj) + 0x10) = TargetID(pCmd->m_pTarget);
+            Skill::sHawkAttackData* pHawk = pSummon->pData->pHawkAttack;
+            pHawk->dwStartTick = GetTickCount();
+            pHawk->dwTargetID = pCmd->m_pTarget->dwTargetID;
         }
         if (!PushCast(m_pOwner, pCmd->m_pTarget))
             return FALSE;
-        AutoCommand_SetState(pCmd, AUTO_CMD_STATE_WAIT);
+        pCmd->SetState(AUTO_CMD_STATE_WAIT);
         return TRUE;
     }
 
@@ -967,12 +923,12 @@ BOOL CGCharAutoCommandActor::HandleAttack(sAutoCommand* pCmd, WORD* pwError)
     {
         if (!pCmd->m_pTarget)
             return FALSE;
-        const CSkillData* pSkill =
-            SkillBlockOf(m_pOwner)->FindUsableSkill(TargetSkillID(pCmd->m_pTarget));
+        const RefSkill* pSkill =
+            SkillBlockOf(m_pOwner)->FindUsableSkill(pCmd->m_pTarget->dwSkillID);
         if (!pSkill)
         {
             DWORD dwBasicID = m_pOwner->m_SkillBlock.GetBasicAttackSkillID();
-            DWORD dwSkillID = TargetSkillID(pCmd->m_pTarget);
+            DWORD dwSkillID = pCmd->m_pTarget->dwSkillID;
             LogPrintf(0x2000001, "[HANDLE_ATTACK-KeepUp] Name:%s,SkilID:%d,DeafultID:%d",
                       m_pOwner->GetCharName(), dwSkillID, dwBasicID);
             return FALSE;
@@ -981,7 +937,7 @@ BOOL CGCharAutoCommandActor::HandleAttack(sAutoCommand* pCmd, WORD* pwError)
             return TRUE;
         if (m_listCmd.size() == 2)
             return FALSE;
-        CGObjChar* pTarget = CGame::FindObjectByID(TargetID(pCmd->m_pTarget));
+        CGObjChar* pTarget = CGame::FindObjectByID(pCmd->m_pTarget->dwTargetID);
         if (!pTarget || !pTarget->IsChar())
             return FALSE;
         pCmd->m_fMinRange = (float)RadiusSum(pTarget, m_pOwner);
@@ -989,9 +945,9 @@ BOOL CGCharAutoCommandActor::HandleAttack(sAutoCommand* pCmd, WORD* pwError)
         AddSkillRange(pCmd, m_pOwner, pSkill, FALSE);
         if (pTarget->IsSiegeStruct() == 1)
             SetWeaponRange(pCmd);
-        if (TargetFlags(pCmd->m_pTarget) & 0x10)
-            TargetFlags(pCmd->m_pTarget) ^= 0x10;
-        AutoCommand_SetState(pCmd, AUTO_CMD_STATE_APPROACH);
+        if (pCmd->m_pTarget->byFlag & 0x10)
+            pCmd->m_pTarget->byFlag ^= 0x10;
+        pCmd->SetState(AUTO_CMD_STATE_APPROACH);
         return TRUE;
     }
 
@@ -1007,7 +963,7 @@ BOOL CGCharAutoCommandActor::HandlePickup(sAutoCommand* pCmd, WORD* pwError)
     {
     case AUTO_CMD_STATE_INIT:
     {
-        WORD wResult = m_pOwner->CheckPickItem(TargetID(pCmd->m_pTarget));
+        WORD wResult = m_pOwner->CheckPickItem(pCmd->m_pTarget->dwTargetID);
         *pwError = wResult;
         if (wResult != 1 && wResult != 4)
         {
@@ -1020,13 +976,13 @@ BOOL CGCharAutoCommandActor::HandlePickup(sAutoCommand* pCmd, WORD* pwError)
         }
         pCmd->m_fMinRange = 2.0f;
         pCmd->m_fMaxRange = 10.0f;
-        AutoCommand_SetState(pCmd, AUTO_CMD_STATE_APPROACH);
+        pCmd->SetState(AUTO_CMD_STATE_APPROACH);
         return TRUE;
     }
 
     case AUTO_CMD_STATE_APPROACH:
     {
-        CGObj* pItem = (CGObj*)CGame::FindObjectByID(TargetID(pCmd->m_pTarget));
+        CGObj* pItem = (CGObj*)CGame::FindObjectByID(pCmd->m_pTarget->dwTargetID);
         if (!pItem)
         {
             *pwError = 3;
@@ -1038,16 +994,16 @@ BOOL CGCharAutoCommandActor::HandlePickup(sAutoCommand* pCmd, WORD* pwError)
             *pwError = 0x1812;
             return FALSE;
         }
-        float fDist = AutoCmd_GetDistance(pItem, this);
+        float fDist = GetDistanceTo(pItem);
         if (!(fDist > 10.0f))
         {
             StopNavigator(TRUE);
-            AutoCommand_SetState(pCmd, AUTO_CMD_STATE_EXECUTE);
+            pCmd->SetState(AUTO_CMD_STATE_EXECUTE);
             return TRUE;
         }
         if (!m_pOwner->m_AutoNavigator.m_dwTargetID)
         {
-            m_pOwner->m_AutoNavigator.SetTarget(TargetID(pCmd->m_pTarget),
+            m_pOwner->m_AutoNavigator.SetTarget(pCmd->m_pTarget->dwTargetID,
                                                 (WORD)pCmd->m_fMinRange,
                                                 (WORD)pCmd->m_fMaxRange);
         }
@@ -1077,7 +1033,7 @@ BOOL CGCharAutoCommandActor::HandlePickup(sAutoCommand* pCmd, WORD* pwError)
             pMsg->WriteBytes(&byKind, 1);
             pMsg->WriteBytes(&dwGameID, 4);
         }
-        pMsg->WriteBytes(pCmd->m_pTarget + 0x10, 4);
+        pMsg->WriteBytes(&pCmd->m_pTarget->dwTargetID, 4);
         if (!m_pOwner->m_pCmdSource->PushCmd(pMsg))
         {
             *pwError = 2;
@@ -1086,7 +1042,7 @@ BOOL CGCharAutoCommandActor::HandlePickup(sAutoCommand* pCmd, WORD* pwError)
             return FALSE;
         }
         m_pOwner->m_pCmdSource->OnEvent(0x11, (DWORD)&pCmd, 0);
-        AutoCommand_SetState(pCmd, AUTO_CMD_STATE_WAIT);
+        pCmd->SetState(AUTO_CMD_STATE_WAIT);
         return TRUE;
     }
 
@@ -1107,12 +1063,13 @@ BOOL CGCharAutoCommandActor::HandleTrace(sAutoCommand* pCmd, WORD* pwError)
     {
         if (!CheckTarget(pCmd))
             return FALSE;
-        // BUG(GS-512): the object of the ID +0x10 is used without a NULL test; CheckTarget
-        // tested the first entry of the target list.
-        CGObjChar* pTarget = CGame::FindObjectByID(TargetID(pCmd->m_pTarget));
+        // CheckTarget tested the first entry of the target list, not the ID +0x10.
+        CGObjChar* pTarget = CGame::FindObjectByID(pCmd->m_pTarget->dwTargetID);
+        if (!pTarget)
+            return FALSE;
         pCmd->m_fMinRange = (float)((double)RadiusSum(m_pOwner, pTarget) + 50.0);
         pCmd->m_fMaxRange = (float)((double)RadiusSum(pTarget, m_pOwner) + 80.0);
-        AutoCommand_SetState(pCmd, AUTO_CMD_STATE_APPROACH);
+        pCmd->SetState(AUTO_CMD_STATE_APPROACH);
         return TRUE;
     }
 
@@ -1121,7 +1078,7 @@ BOOL CGCharAutoCommandActor::HandleTrace(sAutoCommand* pCmd, WORD* pwError)
             return FALSE;
         if (m_pOwner->m_AutoNavigator.m_dwTargetID)
             return TRUE;
-        return m_pOwner->m_AutoNavigator.SetTarget(TargetID(pCmd->m_pTarget),
+        return m_pOwner->m_AutoNavigator.SetTarget(pCmd->m_pTarget->dwTargetID,
                                                    (WORD)pCmd->m_fMinRange,
                                                    (WORD)pCmd->m_fMaxRange) ? TRUE : FALSE;
 
@@ -1143,10 +1100,10 @@ BOOL CGCharAutoCommandActor::HandleCancelBuff(sAutoCommand* pCmd, WORD* pwError)
         SkillBlockOf(m_pOwner)->SendError(0x3003);
         return FALSE;
     }
-    void* pBuff = SkillBlockOf(m_pOwner)->FindBuff(SkillRow(pCmd->m_pSkill)->ID,
+    Skill::sSkillActor* pBuff = SkillBlockOf(m_pOwner)->FindBuff(SkillRow(pCmd->m_pSkill)->ID,
                                                     pCmd->m_dwBuffArg);
     if (pBuff)
-        Buff_End(pBuff, 0);
+        pBuff->End(0);
     return FALSE;
 }
 
@@ -1162,7 +1119,7 @@ BOOL CGCharAutoCommandActor::HandleSkill(sAutoCommand* pCmd, WORD* pwError)
     {
     case AUTO_CMD_STATE_INIT:
     {
-        const CSkillData* pSkill = pCmd->m_pSkill;
+        const RefSkill* pSkill = pCmd->m_pSkill;
         if (!pSkill)
         {
             SkillBlockOf(m_pOwner)->SendError(0x3003);
@@ -1177,10 +1134,10 @@ BOOL CGCharAutoCommandActor::HandleSkill(sAutoCommand* pCmd, WORD* pwError)
         if (SkillExt(pSkill, 0x284))
         {
             // A toggled buff of the skill (its data +0x20 is 1) ends instead.
-            void* pBuff = ((CGCharSkillBlock*)pBlock)->FindBuff(SkillRow(pSkill)->ID, 0);
-            if (pBuff && *(*(BYTE**)((BYTE*)pBuff + 0x18) + 0x20) == 1)
+            Skill::sSkillActor* pBuff = ((CGCharSkillBlock*)pBlock)->FindBuff(SkillRow(pSkill)->ID, 0);
+            if (pBuff && pBuff->pData->byHolder == Skill::SKILL_HOLDER_CASTER)
             {
-                Buff_End(pBuff, 0);
+                pBuff->End(0);
                 return FALSE;
             }
         }
@@ -1190,7 +1147,7 @@ BOOL CGCharAutoCommandActor::HandleSkill(sAutoCommand* pCmd, WORD* pwError)
             return FALSE;
         if (!SkillExt(pSkill, 0x594) && m_pOwner->GetMotionState() == 0x13)
             return FALSE;
-        TargetSkillID(pCmd->m_pTarget) = SkillRow(pSkill)->ID;
+        pCmd->m_pTarget->dwSkillID = SkillRow(pSkill)->ID;
         pCmd->m_dwChainExtra = 0;
         WORD wError = CheckSkillPreEngageCondition_2(m_pOwner, pCmd->m_pTarget, 0x17, pSkill);
         if (wError)
@@ -1202,11 +1159,10 @@ BOOL CGCharAutoCommandActor::HandleSkill(sAutoCommand* pCmd, WORD* pwError)
             return TRUE;
         if (!SkillRow(pSkill)->Target_Required)
         {
-            TargetFlags(pCmd->m_pTarget) = 0;
-            if (TargetListSize(pCmd->m_pTarget) > 0)
+            pCmd->m_pTarget->byFlag = 0;
+            if (pCmd->m_pTarget->vecTargets.size() > 0)
             {
-                // sub_48DC30: the target list emptied (std::vector::clear of the 8-byte entries).
-                *(BYTE**)(pCmd->m_pTarget + 0x44) = *(BYTE**)(pCmd->m_pTarget + 0x40);
+                pCmd->m_pTarget->vecTargets.clear();    // sub_48DC30
             }
         }
         if (!CheckTarget(pCmd))
@@ -1216,10 +1172,10 @@ BOOL CGCharAutoCommandActor::HandleSkill(sAutoCommand* pCmd, WORD* pwError)
         BYTE byRequired = SkillRow(pSkill)->Target_Required;
         if (!byRequired || (byRequired == 1 && SkillRow(pSkill)->TargetType_Land == 1))
         {
-            AutoCommand_SetState(pCmd, AUTO_CMD_STATE_EXECUTE);
+            pCmd->SetState(AUTO_CMD_STATE_EXECUTE);
             return TRUE;
         }
-        CGObjChar* pTarget = CGame::FindObjectByID(TargetID(pCmd->m_pTarget));
+        CGObjChar* pTarget = CGame::FindObjectByID(pCmd->m_pTarget->dwTargetID);
         if (!pTarget)
             return FALSE;
         const DWORD* pFlags = SkillExtPtr(pSkill, 0x39C);
@@ -1227,7 +1183,7 @@ BOOL CGCharAutoCommandActor::HandleSkill(sAutoCommand* pCmd, WORD* pwError)
         {
             pCmd->m_fMinRange = 0.0f;
             pCmd->m_fMaxRange = (float)RadiusSum(pTarget, m_pOwner);
-            AutoCommand_SetState(pCmd, AUTO_CMD_STATE_APPROACH);
+            pCmd->SetState(AUTO_CMD_STATE_APPROACH);
             return TRUE;
         }
         pCmd->m_fMinRange = (float)RadiusSum(pTarget, m_pOwner);
@@ -1240,7 +1196,7 @@ BOOL CGCharAutoCommandActor::HandleSkill(sAutoCommand* pCmd, WORD* pwError)
             if (GetSingleton_CGameWorldMgr()->IsSiegeWorld(dwWorldLayer) == 1)
                 ScaleWeaponRange(pCmd);
         }
-        AutoCommand_SetState(pCmd, AUTO_CMD_STATE_APPROACH);
+        pCmd->SetState(AUTO_CMD_STATE_APPROACH);
         return TRUE;
     }
 
@@ -1250,13 +1206,13 @@ BOOL CGCharAutoCommandActor::HandleSkill(sAutoCommand* pCmd, WORD* pwError)
             return FALSE;
         if (CheckSkillPreEngageCondition_2(m_pOwner, pCmd->m_pTarget, 0x91, NULL))
             return FALSE;
-        if (IsInRange(TargetID(pCmd->m_pTarget), (int)pCmd->m_fMaxRange))
+        if (IsInRange(pCmd->m_pTarget->dwTargetID, (int)pCmd->m_fMaxRange))
         {
             StopNavigator(FALSE);
-            AutoCommand_SetState(pCmd, AUTO_CMD_STATE_EXECUTE);
+            pCmd->SetState(AUTO_CMD_STATE_EXECUTE);
             return TRUE;
         }
-        DWORD dwTargetID = TargetID(pCmd->m_pTarget);
+        DWORD dwTargetID = pCmd->m_pTarget->dwTargetID;
         if (m_pOwner->m_AutoNavigator.m_dwTargetID != dwTargetID)
         {
             m_pOwner->m_AutoNavigator.SetTarget(dwTargetID, (WORD)pCmd->m_fMinRange,
@@ -1273,7 +1229,7 @@ BOOL CGCharAutoCommandActor::HandleSkill(sAutoCommand* pCmd, WORD* pwError)
             return FALSE;
         if (CheckSkillPreEngageCondition_2(m_pOwner, pCmd->m_pTarget, 0x91, NULL))
             return FALSE;
-        const CSkillData* pSkill;
+        const RefSkill* pSkill;
         if (pCmd->m_pChainSkill)
         {
             pSkill = FindRefSkill(SkillRow(pCmd->m_pSkill)->ID);
@@ -1282,25 +1238,27 @@ BOOL CGCharAutoCommandActor::HandleSkill(sAutoCommand* pCmd, WORD* pwError)
         }
         else
         {
-            // BUG(GS-513): the skill of sub_59D600 is used below without a NULL test.
             pSkill = SkillBlockOf(m_pOwner)->FindUsableSkill(SkillRow(pCmd->m_pSkill)->ID);
+            if (!pSkill)                        // no longer usable: the command ends
+                return FALSE;
         }
-        BYTE* pObj = SkillBlockC10(m_pOwner);
-        if (pObj && SkillExt(pSkill, 0x230))
+        Skill::sSkillActor* pSummon = m_pOwner->m_SkillBlock.m_pSummonAction;
+        if (pSummon && pSkill->ParamValueAt(SKILLPTR_att))
         {
-            if (!CastInfoOf(pObj))
+            Skill::sHawkAttackData* pHawk = pSummon->pData->pHawkAttack;
+            if (!pHawk)
             {
-                SkillBlockC10(m_pOwner) = NULL;
+                m_pOwner->m_SkillBlock.m_pSummonAction = NULL;
             }
             else
             {
-                *(DWORD*)(CastInfoOf(pObj) + 0x08) = GetTickCount();
-                *(DWORD*)(CastInfoOf(pObj) + 0x10) = TargetID(pCmd->m_pTarget);
+                pHawk->dwStartTick = GetTickCount();
+                pHawk->dwTargetID = pCmd->m_pTarget->dwTargetID;
             }
         }
         if (!PushCast(m_pOwner, pCmd->m_pTarget))
             return FALSE;
-        AutoCommand_SetState(pCmd, AUTO_CMD_STATE_WAIT);
+        pCmd->SetState(AUTO_CMD_STATE_WAIT);
         if ((DWORD)SkillRow(pSkill)->Basic_ChainCode > 0)
         {
             pCmd->m_pChainSkill = pSkill;
@@ -1327,7 +1285,7 @@ BOOL CGCharAutoCommandActor::HandleSkill(sAutoCommand* pCmd, WORD* pwError)
 
     case AUTO_CMD_STATE_WAIT:
     {
-        const CSkillData* pSkill = pCmd->m_pSkill;
+        const RefSkill* pSkill = pCmd->m_pSkill;
         if (!pSkill)
             return FALSE;
         DWORD dwWait;
@@ -1349,18 +1307,18 @@ BOOL CGCharAutoCommandActor::HandleSkill(sAutoCommand* pCmd, WORD* pwError)
         if (pCmd->m_pChainSkill)
         {
             pCmd->m_pSkill = FindRefSkill((DWORD)SkillRow(pCmd->m_pChainSkill)->Basic_ChainCode);
-            AutoCommand_SetState(pCmd, AUTO_CMD_STATE_EXECUTE);
+            pCmd->SetState(AUTO_CMD_STATE_EXECUTE);
             return TRUE;
         }
         if (SkillRow(pSkill)->Action_AutoAttackType != 1)
             return FALSE;
         // The auto attack after the skill: a living target that is not in motion 8. The size
         // is tested twice as the original does.
-        if (!TargetListSize(pCmd->m_pTarget))
+        if (!pCmd->m_pTarget->vecTargets.size())
             return FALSE;
-        if (TargetListSize(pCmd->m_pTarget) >= 1 && TargetListSize(pCmd->m_pTarget) >= 1)
+        if (pCmd->m_pTarget->vecTargets.size() >= 1 && pCmd->m_pTarget->vecTargets.size() >= 1)
         {
-            CGObjChar* pTarget = CGame::FindObjectByID(TargetListFront(pCmd->m_pTarget));
+            CGObjChar* pTarget = CGame::FindObjectByID(pCmd->m_pTarget->vecTargets.at(0).dwGameID);
             if (!pTarget)
                 return FALSE;
             if (pTarget->GetLifeState() != 1)
@@ -1370,13 +1328,13 @@ BOOL CGCharAutoCommandActor::HandleSkill(sAutoCommand* pCmd, WORD* pwError)
         }
         if (m_listCmd.size() != 1)
             return FALSE;
-        sAutoCommand* pAttack = AutoCommand_New();
+        sAutoCommand* pAttack = sAutoCommand::New();
         pAttack->m_byType = AUTO_CMD_ATTACK;
         pAttack->m_pTarget = pCmd->m_pTarget;
-        AutoCommand_SetState(pAttack, AUTO_CMD_STATE_NEW);
+        pAttack->SetState(AUTO_CMD_STATE_NEW);
         pCmd->m_pTarget = NULL;
         if (Push(pAttack))
-            AutoCommand_Free(&pAttack);
+            sAutoCommand::Delete(&pAttack);
         return FALSE;
     }
 
@@ -1397,11 +1355,11 @@ void CGCharAutoCommandActor::RefreshRange()
 
     if (pCmd->m_byType == AUTO_CMD_ATTACK && pCmd->m_nState != AUTO_CMD_STATE_NEW)
     {
-        TargetSkillID(pCmd->m_pTarget) = m_pOwner->m_SkillBlock.GetBasicAttackSkillID();
-        const CSkillData* pSkill = FindRefSkill(TargetSkillID(pCmd->m_pTarget));
+        pCmd->m_pTarget->dwSkillID = m_pOwner->m_SkillBlock.GetBasicAttackSkillID();
+        const RefSkill* pSkill = FindRefSkill(pCmd->m_pTarget->dwSkillID);
         if (!pSkill)
             return;
-        CGObjChar* pTarget = CGame::FindObjectByID(TargetID(pCmd->m_pTarget));
+        CGObjChar* pTarget = CGame::FindObjectByID(pCmd->m_pTarget->dwTargetID);
         if (!pTarget || !pTarget->IsChar())
             return;
         pCmd->m_fMinRange = (float)RadiusSum(pTarget, m_pOwner);
@@ -1410,10 +1368,10 @@ void CGCharAutoCommandActor::RefreshRange()
     }
     else if (pCmd->m_byType == AUTO_CMD_SKILL && pCmd->m_nState != AUTO_CMD_STATE_NEW)
     {
-        const CSkillData* pSkill = pCmd->m_pSkill;
+        const RefSkill* pSkill = pCmd->m_pSkill;
         if (!pSkill)
             return;
-        CGObjChar* pTarget = CGame::FindObjectByID(TargetID(pCmd->m_pTarget));
+        CGObjChar* pTarget = CGame::FindObjectByID(pCmd->m_pTarget->dwTargetID);
         if (!pTarget || !pTarget->IsChar())
             return;
         const DWORD* pFlags = SkillExtPtr(pSkill, 0x39C);
@@ -1435,7 +1393,7 @@ void CGCharAutoCommandActor::RefreshRange()
     }
 
     CGCharAutoNavigator& nav = m_pOwner->m_AutoNavigator;
-    if (nav.m_dwTargetID == TargetID(pCmd->m_pTarget))
+    if (nav.m_dwTargetID == pCmd->m_pTarget->dwTargetID)
         nav.SetRange((WORD)pCmd->m_fMinRange, (WORD)pCmd->m_fMaxRange);
 }
 
@@ -1614,7 +1572,7 @@ void CGCharAutoNavigator::Update()
         CMsg* pMsg = AllocMoveCmd(m_pOwner, TRUE);
         if (!pMsg)
             BSAssertFail();
-        MoveInfo_Write(&move, pMsg, FALSE);
+        move.Write(pMsg, FALSE);
         if (!m_pOwner->m_pCmdSource->PushCmd(pMsg))
         {
             pMsg->SkipRemaining();
@@ -1653,7 +1611,7 @@ void CGCharAutoNavigator::Update()
     CMsg* pMsg = AllocMoveCmd(m_pOwner, FALSE);
     if (!pMsg)
         BSAssertFail();
-    MoveInfo_Write(&move, pMsg, FALSE);
+    move.Write(pMsg, FALSE);
     if (!m_pOwner->m_pCmdSource->PushCmd(pMsg))
     {
         pMsg->SkipRemaining();

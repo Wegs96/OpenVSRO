@@ -15,106 +15,7 @@
 // with its members (the register conventions of the original are in the comments).
 
 // ---------------------------------------------------------------------------------------------
-// The quest manager of a player (CGObjPC::m_QuestManager, +0x1D98): GObjPC_QuestManager.cpp
-// defines them (parts 56 and 57).
-
-// sub_56FF50 (manager in eax, ID pushed): the quest data of the quest ID, NULL without one.
-BYTE* QuestMgr_FindQuestData(CGObjPC_QuestManager* pMgr, DWORD dwQuestID);
-
-// sub_56FFB0 (manager in eax, ID pushed): the volatile event data of the ID.
-BYTE* QuestMgr_FindVolatileEventData(CGObjPC_QuestManager* pMgr, DWORD dwID);
-
-// sub_570CB0 / sub_570F10 / sub_571170 (manager, ID pushed): the AQ_QuestDataManager operations
-// 0 / 1 / 2 of the quest (AQQuestDataManager.h).
-int QuestMgr_PrepareQuestData(CGObjPC_QuestManager* pMgr, DWORD dwQuestID);
-
-int QuestMgr_PrepareClosedQuestData(CGObjPC_QuestManager* pMgr, DWORD dwQuestID);
-
-int QuestMgr_SaveClearQuestNow(CGObjPC_QuestManager* pMgr, DWORD dwQuestID);
-
-// sub_570C90 (ID in eax, manager pushed): the status of the quest.
-BYTE QuestMgr_GetQuestStatus(DWORD dwQuestID, CGObjPC_QuestManager* pMgr);
-
-// sub_5709C0 (manager and the four arguments pushed)
-BOOL QuestMgr_UpdateQuestStatus(CGObjPC_QuestManager* pMgr, DWORD dwArg1, DWORD dwArg2,
-                                DWORD dwArg3, DWORD dwArg4);
-
-// sub_571600 (ID in ecx, manager pushed)
-BOOL QuestMgr_SaveQuestNow(DWORD dwQuestID, CGObjPC_QuestManager* pMgr);
-
-// sub_5713D0 (ID in eax, manager pushed)
-WORD QuestMgr_GetAchievementCount(DWORD dwQuestID, CGObjPC_QuestManager* pMgr);
-
-// sub_5713F0 (ID in eax, out in esi, manager pushed): the end date of the quest into pOut; pOut.
-void* QuestMgr_GetQuestEndDate(DWORD dwQuestID, void* pOut, CGObjPC_QuestManager* pMgr);
-
-// sub_571450 (name in esi, manager pushed)
-WORD QuestMgr_GetAchievementCountByName(DWORD dwName, CGObjPC_QuestManager* pMgr);
-
-// sub_571520 (ID in eax, manager pushed)
-BOOL QuestMgr_AddAchievementCount(DWORD dwQuestID, CGObjPC_QuestManager* pMgr);
-
-// sub_571590 (ID in eax, manager and count pushed)
-BOOL QuestMgr_SetAchievementCount(DWORD dwQuestID, CGObjPC_QuestManager* pMgr, BYTE byCount);
-
-// sub_5714B0 (manager in ecx)
-BYTE QuestMgr_GetRecvQuestCount(CGObjPC_QuestManager* pMgr);
-
-// sub_5703B0 (manager and the nine arguments pushed)
-BOOL QuestMgr_UpdateContentsString(CGObjPC_QuestManager* pMgr, DWORD dwArg1, DWORD dwArg2,
-                                   DWORD dwArg3, DWORD dwArg4, DWORD dwArg5, DWORD dwArg6,
-                                   DWORD dwArg7, DWORD dwArg8, DWORD dwArg9);
-
-// sub_5707E0 (argument in eax, manager pushed)
-BOOL QuestMgr_UpdateStartDataAll(DWORD dwArg1, CGObjPC_QuestManager* pMgr);
-
-// sub_570650 (the first argument in ecx, the third in eax; manager, the second and the fourth
-// pushed)
-BOOL QuestMgr_UpdateTimeLimit(DWORD dwArg1, DWORD dwArg3, CGObjPC_QuestManager* pMgr,
-                              DWORD dwArg2, DWORD dwArg4);
-
-// sub_570960 (manager in eax, the first argument in esi, the second pushed)
-BOOL QuestMgr_UpdateNpcID(CGObjPC_QuestManager* pMgr, DWORD dwArg1, DWORD dwArg2);
-
-// sub_572150 / sub_5721D0 / sub_572230 / sub_5722D0 (manager in eax, the arguments of the slot):
-// the instance dungeon and the event result infos.
-BOOL QuestMgr_SetInsDungeonInfo(CGObjPC_QuestManager* pMgr, DWORD dwArg1, DWORD dwArg2);
-
-int QuestMgr_GetInsDungeonInfo(CGObjPC_QuestManager* pMgr, DWORD dwArg1);
-
-BOOL QuestMgr_SetEventResultInfo(CGObjPC_QuestManager* pMgr, DWORD dwArg1, DWORD dwArg2,
-                                 DWORD dwArg3);
-
-BYTE QuestMgr_GetEventResultInfo(CGObjPC_QuestManager* pMgr, DWORD dwArg1, DWORD dwArg2);
-
-// sub_571F10 (manager pushed) / sub_571FB0 (the first argument in ecx, manager in edx, the second
-// pushed) / sub_572080 (the first argument in ecx, manager in eax, the second pushed) /
-// sub_572100 (manager in eax, argument in edi): the NPC interaction block of the quests.
-int QuestMgr_ResetQuestBlock(CGObjPC_QuestManager* pMgr);
-
-BYTE QuestMgr_RegisterNPCInteractionBlock(DWORD dwArg1, CGObjPC_QuestManager* pMgr, DWORD dwArg2);
-
-BYTE QuestMgr_UnregisterNPCInteractionBlock(DWORD dwArg1, CGObjPC_QuestManager* pMgr,
-                                            DWORD dwArg2);
-
-int QuestMgr_IsInteractionAble(CGObjPC_QuestManager* pMgr, DWORD dwArg1);
-
-// ---------------------------------------------------------------------------------------------
 // Provided by GS59: the quest reference manager (g_pQuestManager).
-
-// ---------------------------------------------------------------------------------------------
-// GObjPC_SpotManager.cpp: the spot manager of a player (CGObjPC::m_SpotManager, +0x1DE8).
-
-// sub_5797E0 (the first argument in eax; manager, kind, the third, the object ID, the fifth and
-// the place pushed): registers a spot; 0x82 / 2 the kind of an object spot, 1 of a position.
-int SpotMgr_RegisterSpot(DWORD dwArg1, CGObjPC_SpotManager* pMgr, BYTE byKind, DWORD dwArg3,
-                         DWORD dwObjID, DWORD dwArg5, GOBJ_PLACE place);
-
-// sub_5798B0 (ID in ecx, manager pushed): the head node or a stack address (see there)
-BOOL SpotMgr_UnregisterSpot(DWORD dwSpotID, CGObjPC_SpotManager* pMgr);
-
-// sub_579950 (manager, quest pushed): the address of the list
-BOOL SpotMgr_UnregisterSpotByQuest(CGObjPC_SpotManager* pMgr, DWORD dwQuestID);
 
 // The COS of a player (CGObjPC::m_COSManager, +0x1CE8) is CGObjPC_COSManager (GS38): sub_4FD150
 // FindCartWithInventory, sub_4FD990 AddMonster, sub_4FDA20 FindMonster, sub_4FDA80
@@ -144,12 +45,11 @@ struct TrainingCampMember;
 // (sub_4E2940), CGObjPC::SetStateByte0D (sub_4E2910), CGObjPC::SetStateByte12 (sub_4E0C20) and
 // CGObjPC::SetStateByte14 (sub_4E0DB0); sub_4E3FB0 CGObjPC::SendStatUpdate, sub_4E4410
 // CGObjPC::Sub4E4410. GS37 / GS38 (included above): sub_4F9820 Timestamp_GetSpanToNow, sub_4F76E0
-// Msg_WriteStorageUpdate, sub_4F8A50 GameReferenceData_FindB0CByName (the binding option list of
+// STORAGE_UPDATE::Write, sub_4F8A50 CReferenceData::FindB0CByName (the binding option list of
 // a name), sub_4F89F0 DwordPtrMap_Find (the teleport map +0xB8), sub_4F88D0 Vector3C_Front (the
-// first link of a teleport), sub_4F8860 SystemTime_Pack, sub_4F8E90 ItemOptionBlock_Reset.
+// first link of a teleport), sub_4F8860 SystemTime_Pack, sub_4F8E90 ITEM_OPTION_BLOCK::Reset.
 
-// GS104: sub_6AD800 (list in eax): the items of the list may go onto a stack (CGObjPC::vf139).
-BOOL BindingOptionList_Sub6AD800(void* pList);
+// GS104: sub_6AD800 is RefRentItem::HasNoValueList (ReferenceData.h).
 
 // GS107: sub_6BEA80 (reference data from sub_404CA0, record in ecx): the random magic options of
 // a new item record.

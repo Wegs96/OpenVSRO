@@ -68,8 +68,7 @@ public:
     // sub_5C4FA0 (vote in ebx; guild, kind, flag, value pushed; chunk 75): 0x3908 {kind, ...} to
     // the local members: kind 1 PushCandidate and the vote's WriteInfo; kind 3
     // RemoveMasterCandidate of the vote ID, the vote ID, the flag and with flag 1 the value;
-    // kind 5 the vote ID and its m_dw14. Another kind asserts (the packet is not sent and
-    // leaks, see BUG(GS-2691)). A NULL vote is asserted and then read. The broadcast's
+    // kind 5 the vote ID and its m_dw14. Another kind asserts (the packet is released). A NULL vote is asserted and then read. The broadcast's
     // result (the assert's leftover for another kind).
     BOOL OnVoteNotify(CVote* pVote, BYTE byKind, BYTE byFlag, DWORD dwValue);
 
@@ -77,14 +76,14 @@ public:
     // SendChatToLocal): 0x3026 {type, name, text} to the local members; the broadcast's result.
     BOOL SendChatToLocal(const std::string& strText, const std::string& strName, BYTE byType);
     // sub_5C3540 (__stdcall guild, CharID, level; CGObjPC::SetLevel): 0x78FE {6, guild ID, CharID,
-    // 1, level (DWORD)} to the shard manager. The caller ignores eax.
+    // 1, level (DWORD)} to the shard manager.
     void OnMemberLevel(DWORD dwCharID, DWORD dwLevel);
     // sub_5C35E0 (guild in eax, position in ebx; world region pointer, region pushed; the GM
-    // recall): slot 222 (MoveTo, mode 2) of every member online by name. The caller ignores al.
+    // recall): slot 222 (MoveTo, mode 2) of every member online by name.
     void Recall(const Vector3* pPos, DWORD* pdwWorldRegion, WORD wRegionID);
     // sub_5C3770 (player in eax, guild in edi; CGObjPC::vf391, sub_5C8BF0, sub_5C8D40): the
     // member of the player's CharID gets the player (+0x10) and the player the guild
-    // (CGObjPC::SetGuild). Nothing for no player or no member. eax: the last call's leftover.
+    // (CGObjPC::SetGuild). Nothing for no player or no member.
     void AttachPC(CGObjPC* pPC);
     // sub_5C3D80 (guild in eax; sub_5CA1B0): 0x38F5 {1} to the local members; a guild in a war
     // asserts (the low byte of the hostile count); then for every member log 63 (master flag)
@@ -141,8 +140,8 @@ public:
     void NotifyHostileRenamed(const std::string& strName, DWORD dwGuildID);
     // sub_5C5510 (kind in al, guild in edx, CharID in ecx; sub_5CBFD0): kind 1 locks the guild
     // for the member (SetLockMember); kind 2 by the lock member clears the guild chest of its
-    // player (when online) and the lock. BUG(GS-1731): kind 2 without a lock member reads
-    // through NULL.
+    // player (when online) and the lock; without a lock member it does nothing (the original
+    // reads through NULL).
     void OnLockChanged(BYTE byKind, DWORD dwCharID);
     // sub_5C5590 (guild in edi, revision in esi; sub_5CC330): CurCrestRev, and LastCrestRev 0
     // with a revision of 0 (asserted without a record, which is used anyway).
@@ -165,15 +164,16 @@ public:
     // sub_5C50B0 (__stdcall guild, name; sub_5CBB00): the record's Name (dirty bits cleared), the
     // guild info to every online member (asserted when the member's player differs from the
     // player of its name), the alliance's NotifyGuildRenamed, and NotifyHostileRenamed on the
-    // other guild of every war. BUG(GS-1732): an unknown other guild is called through NULL.
+    // other guild of every war (a war whose other guild is not loaded is skipped; the original
+    // calls through NULL).
     void Rename(const std::string& strName);
     // sub_5C3B50 (packet in eax, guild pushed; sub_5CA480): CharID, kind, value (forward only);
     // kind 1 the CharLevel, kind 2 the member's state; 0x38F5 {6, CharID, kind, value} to the
-    // local members (kinds 4 / 8 assert and send {6, CharID, kind}). BUG(GS-1733): another kind
-    // asserts and leaks the packet.
+    // local members (kinds 4 / 8 assert and send {6, CharID, kind}). Another kind asserts and
+    // releases the packet.
     void OnMemberValueChanged(CMsg* pMsg);
     // sub_5C3C90 (packet in eax, guild pushed; sub_5CA4B0): the mask and the record fields
-    // (GuildRecord_ReadFromMsg), 0x38F5 {5, mask, the fields} to the local members, then the
+    // (CInstanceGuild::ReadFromMsg), 0x38F5 {5, mask, the fields} to the local members, then the
     // alliance's NotifyGuildInfo (name 1, level 2).
     void OnInfoChanged(CMsg* pMsg);
 
@@ -184,14 +184,13 @@ public:
     // master candidate vote of kind 0 has the CharID as a candidate; 0 without such a vote.
     BOOL IsCandidateOfMasterVote(DWORD dwCharID);
     // sub_5C5570 (CharID in eax, guild in ecx, name pushed; sub_5CC070): the member's
-    // GuildMember::SetCharName; nothing for an unknown member. The caller ignores eax.
+    // GuildMember::SetCharName; nothing for an unknown member.
     void SetMemberCharName(DWORD dwCharID, const std::string& strName);
     // sub_5C3EA0 (__stdcall guild, CharID, reason; sub_5CA360): 0x38F5 {3, CharID, reason} to the
     // local members; an online member loses the guild (0x3100 to its region) and gets the
     // three-day guild timed job (kind 2), an offline one gets it through the timed job manager
     // of the first online member (none: no job); the member is freed and erased, the alliance's
-    // NotifyGuildInfo with mask 8, CountMembers. Nothing for an unknown member. Every caller
-    // ignores eax (the head node / the CountMembers result).
+    // NotifyGuildInfo with mask 8, CountMembers. Nothing for an unknown member.
     void RemoveMember(DWORD dwCharID, BYTE byReason);
 
 public:
@@ -203,7 +202,7 @@ public:
     void ResetSiegeAuthority();                             // 0x437B00
     // sub_5C36C0 (text in eax, sender name in ecx; guild, type pushed; CGObjChar::vf382): the guild
     // (5) / alliance (11) chat to the shard manager: 0x78FE {7, the guild ID, the type, the name,
-    // the text}. al: the send result; the caller ignores it.
+    // the text}.
     void SendChat(const std::string& strText, const std::string& strName, int nType); // 0x5C36C0
     // sub_5C6240 (player in ecx, level pushed; sub_5C63D0): the guild may rise from the level
     // (1 .. 4): the player's gold (signed 64-bit) is at least the level's gold cost (0x4C31 if not),
@@ -215,9 +214,8 @@ public:
     // sub_5C3540 is CGuild::OnMemberLevel (Guild.h).
     // sub_5C62E0 (player in edi, points pushed; Guild.cpp): the gathered skill points go to the
     // shard manager (0x78F7 {8, guild ID, CharID, points}) for a living player in a guild up to
-    // level 5. 2 without points or player or above level 5, 0x4C07 for a player not alive, 0x4C0D
-    // without a guild, else 1 (the callers ignore it).
-    static WORD GatherSkillPoints(CGObjPC* pPC, int nPoints); // 0x5C62E0
+    // level 5 (sub_4DEF90, CGObjPC::vf92).
+    static void GatherSkillPoints(CGObjPC* pPC, int nPoints); // 0x5C62E0
     // sub_5C7A20 (__stdcall; CSiegeFortress::OnQueryDone sub_6232C0; linked inside
     // GuildCommon.obj): 0x78F7 {45, dwValue1, dwValue2, BYTE 1} to the shard manager. 1.
     static WORD SendShardGuildJob45(DWORD dwValue1, DWORD dwValue2); // 0x5C7A20
@@ -331,9 +329,8 @@ public:
     // sub_5C9BD0 (manager in ecx, packet in eax; Game.cpp 0x38F5, formerly GameMsg_5C9BD0): the
     // kind byte picks the handler below (9 and 10 both OnInfoChanged, 38 / 39 the guild crest,
     // 40 / 41 the alliance crest); 32 reloads (slot 3, "Guild Information Reloaded!!" when it
-    // returns 1); an unknown kind asserts. Then the packet is marked read; ax: its write
-    // position (the caller ignores it).
-    WORD OnShardMsg(CMsg* pMsg);
+    // returns 1); an unknown kind asserts. Then the packet is marked read.
+    void OnShardMsg(CMsg* pMsg);
     // sub_5CC330 (__fastcall manager, packet; kinds 38 / 39): guild ID, crest revision; the
     // guild's SetCurCrestRev, then 0x3257 {1, guild ID, name, revision} to the regions of its
     // members. 0; an unknown guild asserts (the assert's leftover).
@@ -344,8 +341,7 @@ public:
     void OnAllianceCrestChanged(CMsg* pMsg);
 
     // The answers to the shard manager's guild messages (dispatcher sub_5C9BD0, which rewinds the
-    // packet afterwards; every caller ignores eax). The functions that get no manager use the
-    // asserted singleton.
+    // packet afterwards). The functions that get no manager use the asserted singleton.
     // sub_5CA040 (__fastcall manager, packet): guild ID, type, name, text (forward only); type 11
     // goes to the alliance (nothing without one), the rest to the guild.
     void OnChat(CMsg* pMsg);
@@ -364,8 +360,8 @@ public:
     void OnDonateGP(CMsg* pMsg);
     // sub_5CA5A0 (packet in eax, manager in ecx): alliance ID, two guild IDs: a new allied clan
     // record (table 0x0D; asserted without the table) becomes an alliance (slot 8) with the
-    // guilds in slots 0 / 1, both guilds SetAlliance. A missing guild or alliance is asserted
-    // and the record freed (see BUG(GS-2312)).
+    // guilds in slots 0 / 1, both guilds SetAlliance. A missing guild is asserted and the record
+    // freed before the alliance is made.
     void OnAllianceCreated(CMsg* pMsg);
     // sub_5CA740 (packet in eax, manager pushed): alliance ID, guild ID, slot: the guild goes
     // into the slot (CAlliance::SetGuild), SetAlliance, CAlliance::NotifyGuildJoined. An
@@ -421,7 +417,7 @@ public:
     void OnSiegeAuthorityChanged(CMsg* pMsg);
     // sub_5CC7A0 (packet in ebx, manager pushed): a new GP history record (table 0x0F) read from
     // the packet goes to the front of its guild's history. Asserts for no packet or nothing to
-    // read. BUG(GS-1735): the record leaks when its guild is not found.
+    // read; the record of a guild that is not found is freed (asserted).
     void OnGPHistoryAdded(CMsg* pMsg);
     // sub_5CC750 (packet in eax, manager pushed): guild ID; ResetSiegeAuthorities (asserted for
     // an unknown guild).
@@ -438,8 +434,7 @@ public:
     // sub_5CB1E0 (__fastcall manager, packet): war ID, winner guild ID; the winner gets the
     // lodged gold as booty, both guilds of the war get 0x38F5 {28, war ID, winner} and log 77
     // for their masters (the war record, the winner's name), then RemoveGuildWar. An unknown war
-    // or winner asserts and logs. BUG(GS-1750): the notification leaks when a guild of the war
-    // is not found.
+    // or winner asserts and logs; the notification of a guild that is not found is released.
     void OnGuildWarWon(CMsg* pMsg);
     // sub_5CBB00 (__fastcall manager, packet): guild ID, name; a name CheckSqlInjection refuses
     // skips the rest of the packet. The guild (asserted) leaves the name map under its old name
@@ -474,8 +469,8 @@ public:
     // its alliance (if any); the target alive, the master of another, non-hostile guild of level 2
     // or more without an alliance. Then a wait response of query type 6 (the requester's game ID
     // and guild ID) goes to the target: 1, or 3 when it cannot be posted. Error codes otherwise (2
-    // without a player, 3 without a living target). BUG(GS-2052): the target is not checked to be a
-    // player.
+    // without a player, 3 without a living target or one that is not a player; the original reads
+    // any object as a player).
     static WORD CheckAllianceInvite(CGObjPC* pPC, DWORD dwTargetID); // 0x5C6550
     // sub_5C72A0 (player in esi; the 0xB114 request at a guild NPC): 0xB114 {1, the booty of the
     // guild}; 2 without a player, 0x4C0D without a guild, 0x4C45 while the booty is 0, else 1.
@@ -485,12 +480,11 @@ public:
     static void LogGuildCrestRegisterFailed(trs_wait_response* pJob); // 0x5CD020
     static void LogGuildCrestUnregisterFailed(trs_wait_response* pJob); // 0x5CD100
     // sub_5CD1E0 / sub_5CD220 (job in eax): the failed alliance crest (un)registration is logged
-    // with the name of the requester when he is online. The caller ignores eax (al).
+    // with the name of the requester when he is online.
     static void LogCrestRegisterFailed(trs_wait_response* pJob); // 0x5CD1E0
     static void LogCrestUnregisterFailed(trs_wait_response* pJob); // 0x5CD220
     // sub_5C8510 (__stdcall job, answer; trs_wait_response::OnSuccess for the query types 5, 6
-    // and 10): the answer of the target to a guild question (Guild.cpp). eax: the result of the
-    // last call (no caller reads it).
+    // and 10): the answer of the target to a guild question (Guild.cpp).
     static void OnWaitResponse(trs_wait_response* pJob, BYTE byAnswer);  // 0x5C8510
     // sub_5CCBD0 (kind in eax, job in ecx, error pushed; OnWaitResponse 5 with kind 0, the failed
     // job of query type 2 with kind 1): the failed guild join to both players and the char log.
@@ -535,7 +529,7 @@ public:
                             CGObjChar* pAttacker);                      // 0x5C7000
     // sub_5C7CC0 (result in ax, out in ecx; CGItemExpendable's guild crest item): the result
     // of the crest operations as the item's result: 1 1, 0x4C0D 0x18BA, 0x4C1E 0x18BC, 0x4C2F
-    // 0x18BD, 0x4C4A 0x18BB, else 2. The caller ignores eax.
+    // 0x18BD, 0x4C4A 0x18BB, else 2.
     static void ToItemResult(WORD wResult, WORD* pwResult);             // 0x5C7CC0
 
     // Chunk 93: the requests of CGObjPC's guild message handlers (player in a register; the
@@ -653,7 +647,7 @@ public:
 
     // The shard manager's answers to the guild jobs (trs_sm_guildjob::OnSuccess). The requester
     // (+2C, a JID) gets the answer under the job's opcode with the byte 1; a requester who is no
-    // longer online is asserted unless noted otherwise. Every caller ignores eax.
+    // longer online is asserted unless noted otherwise.
     // sub_5C8990 (job in eax, manager in ecx): by query type; 11, 13, 30, 38 .. 41, 44 and 50
     // have no answer, an unknown type asserts.
     void OnJobResult(trs_sm_guildjob* pJob);                            // 0x5C8990
@@ -717,25 +711,6 @@ extern CGuildManager g_GuildManager;
 // ---------------------------------------------------------------------------------------------
 // Readers of the shard manager's guild messages (GuildManagerMsg.cpp)
 
-// sub_5CFC20 (mask in bl, record in edi, packet in esi; CGuild::OnInfoChanged): the mirror of
-// GuildRecord_WriteToMsg: 1 ID, 2 name, 4 level, 8 GatheredSP, 0x10 notice title and text, 0x20
-// CurCrestRev, 0x40 MercenaryAttr (stored without the column setters).
-void GuildRecord_ReadFromMsg(BYTE byMask, CInstanceGuild* pRecord, CMsg* pMsg);
-
-// sub_5CF940 (packet in eax, record in edi; CGuildManager::OnMemberJoined): CharID, name,
-// class, level, donation, permission, contribution, war kills / deaths, nickname, RefObjID,
-// siege authority. The caller ignores eax.
-void GuildMemberRecord_ReadFromMsg(CMsg* pMsg, CInstanceGuildMember* pRecord);
-
-// sub_5CF600 (packet in eax, record in edi; CGuildManager::OnGPHistoryAdded): ID, guild ID,
-// time (time_t, as local time into UsedTime, fraction 0), name, GP, reason.
-void GuildGPHistory_ReadFromMsg(CMsg* pMsg, CInstanceGPHistory* pRecord);
-
-// sub_5CF7D0 (record in edi, packet in esi; CGuildManager::OnGuildWarBegun): ID, the packed end
-// time (0: the six fields 0, the fraction kept), victory point index, lodged gold, the guilds
-// and their points. The caller ignores eax.
-void GuildWarRecord_ReadFromMsg(CInstanceGuildWar* pWar, CMsg* pMsg);
-
 // sub_5CF8E0 (timestamp in eax, packed time pointer in ecx; CWicket::vf09, sub_5CF7D0): the
 // packed local time as a timestamp (fraction 0). Returns pTime.
 TIMESTAMP_STRUCT* PackedDateTime_ToTimestamp(TIMESTAMP_STRUCT* pTime, const DWORD* pdwPacked);
@@ -745,16 +720,6 @@ TIMESTAMP_STRUCT* PackedDateTime_ToTimestamp(TIMESTAMP_STRUCT* pTime, const DWOR
 // The guild and its record
 
 DWORD GuildMember_GetGuildID(CGuildMemberGS* pMember);
-
-// sub_5CFD30 (war in eax, packet in esi, value pushed; CGuild::vf08, sub_5CADE0): ID, the
-// value, victory point index, lodged gold, the two guilds and their points. Every caller ignores
-// eax (the result of the last CMsg::WriteBytes).
-void GuildWarRecord_WriteToMsg(const CInstanceGuildWar* pWar, CMsg* pMsg, DWORD dwValue);
-
-// sub_5D6090 (record in eax, packet pushed; sub_5D1560): time (time_t), name, GP, reason; the
-// game server's GuildGPHistory_WriteToMsg without the ID and the guild ID. The caller ignores
-// eax.
-void GuildGPHistory_WriteToMsgShort(const CInstanceGPHistory* pRecord, CMsg* pMsg);
 
 // ---------------------------------------------------------------------------------------------
 // The members

@@ -20,7 +20,6 @@
 #include "SR_GameServer/GItemExpendable.h"         // the guild IDs
 #include "SR_GameServer/GObjCOS.h"
 #include "SR_GameServer/GObjCOS_Mercenary.h"
-#include "SR_GameServer/TJ_CompositeItemKeeperForPet.h"
 #include "SR_GameServer/GObjCOS_Pet.h"
 #include "SR_GameServer/GObjMob.h"
 #include "SR_GameServer/GObjNPC.h"
@@ -60,6 +59,7 @@
 #include "SR_GameServer/TrijobMgr.h"
 #include "SR_GameServer/EventArg.h"
 #include "SR_GameServer/BattleArenaInfoFlag.h"
+#include "SR_GameServer/SkillData.h"              // Skill::sSkillActor (the hitm buff)
 
 // GObjCombat.cpp: the death (306 / 307), damage (317 / 318), enemy (356 / 357) and attack check
 // (394 .. 396) slots of the characters other than the player (GObjPC_Combat.cpp has those).
@@ -350,11 +350,11 @@ BOOL CheckTraderAgainstHunter(CGObjPC* pTarget, CGObjPC* pPC, WORD* pwError)
     if (pPC->GetJobState() == 2 && pTarget->GetJobState() == 1)
     {
         if (pTarget->IHaveTradeItem() && pTarget->m_Trijob.GetSafeTradeStatus() == 1 &&
-            Trade_GetScaleLevel((CGObjPC*)pTarget) <= 1)
+            pTarget->GetTradeScaleLevel() <= 1)
             return Refuse(pwError, 0x3024);
     }
     else if (pPC->GetJobState() == 1 && pTarget->GetJobState() == 2 && pPC->IHaveTradeItem() &&
-             pPC->m_Trijob.GetSafeTradeStatus() == 1 && Trade_GetScaleLevel((CGObjPC*)pPC) <= 1)
+             pPC->m_Trijob.GetSafeTradeStatus() == 1 && pPC->GetTradeScaleLevel() <= 1)
     {
         return Refuse(pwError, 0x3006);
     }
@@ -452,12 +452,6 @@ DWORD CCmdSource::GetAIFlags()
     return *(DWORD*)(*(BYTE**)((BYTE*)this + 0x2C) + 0x90);
 }
 
-// The PK region test: byte 2 of the reference region (CGObj +0x128 -> CRegion::m_pRef, +0x10).
-BYTE CRegion::AllowsPK() const
-{
-    return ((const BYTE*)m_pRef)[2];
-}
-
 // ---------------------------------------------------------------------------------------------
 // The death slots. A player not in life state 1 leaves GetLifeState's eax (the high bytes of a
 // pointer and the state; 0 here).
@@ -534,8 +528,8 @@ int CGObjPC::SelectObject(CGObjChar* pObj)
     BYTE byState = m_pLifeState[6];
     if (byState && (byState != 1 || !m_dwTradeID))
         return RefuseSelect(this, SELECT_ERR_TARGET);
-    void* pForced = GetForcedTarget();
-    if (pForced && ForcedTarget_GetTargetID(pForced) != pObj->GetGameID())
+    const Skill::sSkillActor* pForced = m_SkillBlock.m_pHitmBuff;   // 'hitm': the caster is the only target
+    if (pForced && pForced->pData->dwCasterID != pObj->GetGameID())
         return RefuseSelect(this, SELECT_ERR_TARGET);
     if (m_AbnormalStatus.m_dwMask & (1 << SELECT_BLOCKING_STATUS))
     {
@@ -587,9 +581,9 @@ int CGObjPC::SelectObject(CGObjChar* pObj)
             BYTE byGate = 0;
             if (GetLevel() >= 100)
                 byGate = 1;
-            if (QuestMgr_GetAchievementCountByName((DWORD)"QNO_SD_MA_021", &m_QuestManager))
+            if (m_QuestManager.GetAchievementCountByName((DWORD)"QNO_SD_MA_021"))
                 byGate = 2;
-            if (QuestMgr_GetAchievementCountByName((DWORD)"QNO_SD_HW_008", &m_QuestManager))
+            if (m_QuestManager.GetAchievementCountByName((DWORD)"QNO_SD_HW_008"))
                 byGate = 3;
             pAck->WriteBytes(&byGate, 1);
         }
@@ -1113,7 +1107,7 @@ int CGObjPC::CheckAttackableDefault(int nArg1, int nArg2, int nArg3)
             return Refuse(pwError, 0x3006);
         if (!m_pRegion || !pTarget->m_pRegion)
             return Refuse(pwError, 0x3009);
-        if (!((CRegion*)m_pRegion)->AllowsPK() || !((CRegion*)pTarget->m_pRegion)->AllowsPK())
+        if (!m_pRegion->m_pRef->IsBattleField || !pTarget->m_pRegion->m_pRef->IsBattleField)
             return Refuse(pwError, 0x3018);
         if (m_pParty)
         {
@@ -1422,8 +1416,7 @@ int CGObjSiegeObject::TakeDamageInSiege(int nArg1, int nArg2, int nArg3, int nAr
 int CGObjSiegeStruct::TakeDamageInSiege(int nArg1, int nArg2, int nArg3, int nArg4, int nArg5)
 {
     CGObjChar* pAttacker = (CGObjChar*)nArg1;
-    // BUG(GS-892): the attacker is not tested for NULL (a damage tick whose caster is gone).
-    if (!pAttacker->IsPC())
+    if (!pAttacker || !pAttacker->IsPC())      // a damage tick whose caster is gone
         return 0;
     DWORD dwSkillID = pAttacker->GetCurSkillID();
     DWORD dwBasicID = pAttacker->m_SkillBlock.GetBasicAttackSkillID();
@@ -1467,8 +1460,8 @@ int CGObjChar::IsEnemyDefault(DWORD dwArg1)
     if (!(m_AbnormalStatus.m_dwMask & 0x200) || !m_AbnormalStatus.m_aStatus[9].byActive ||
         pTarget->m_dwGameID != m_AbnormalStatus.m_aStatus[9].dwCasterID)
     {
-        void* pForced = GetForcedTarget();
-        if (!pForced || ForcedTarget_GetTargetID(pForced) == pTarget->m_dwGameID)
+        const Skill::sSkillActor* pForced = m_SkillBlock.m_pHitmBuff;
+        if (!pForced || pForced->pData->dwCasterID == pTarget->m_dwGameID)
             return 1;
     }
     return 0;
@@ -2114,7 +2107,7 @@ BOOL CGObjPC::CanEnterJobMode(BYTE byJob, WORD* pwError)
         *pwError = 1;
         return 0;
     }
-    if (TrijobBlock_GetType(&m_Trijob) != byJob)                   // sub_60E040
+    if (m_Trijob.GetJobType() != byJob)                   // sub_60E040
         return Refuse(pwError, 0x189E);
     int nLength = lstrlenA(GetNickName());
     if (!nLength)
@@ -2122,7 +2115,7 @@ BOOL CGObjPC::CanEnterJobMode(BYTE byJob, WORD* pwError)
         *pwError = 0x189F;
         return nLength;
     }
-    if (((CRegion*)m_pRegion)->AllowsPK())
+    if (m_pRegion->m_pRef->IsBattleField)
         return Refuse(pwError, 0x18A2);
     if (GetPartyID() || m_dwPartyMatchingID)
         return Refuse(pwError, 0x18A0);

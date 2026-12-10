@@ -9,15 +9,15 @@
 #include "ServerCommon/RefRecords.h"
 #include "ServerCommon/ReferenceData.h"
 #include "SR_GameServer/EventArg.h"             // CGameWorldMgr, CGameWorldLayer
-#include "SR_GameServer/EventHandlers.h"        // GameReferenceData_GetParamString
+#include "SR_GameServer/EventHandlers.h"        // CReferenceData::GetParamString
 #include "SR_GameServer/GameAI.h"               // CGameAI::FindForRef
 #include "SR_GameServer/GameExtern.h"           // GetSingleton_CGameAI, GetSingleton_CGuildWarManager
 #include "SR_GameServer/GameServerExtern.h"
-#include "SR_GameServer/GameWorldExtern.h"      // GameReferenceData_FindWorld, GObjChar_HasEntry
+#include "SR_GameServer/GameWorldExtern.h"      // CReferenceData::FindWorld, CGObjPC::HasServiceEntry
 #include "SR_GameServer/AssociationReputationMgr.h"
 #include "SR_GameServer/GItem.h"
 #include "SR_GameServer/GItemEquip.h"           // CGObjPC::IsInFreeBattleTeam
-#include "SR_GameServer/GObj.h"                 // GameReferenceData_GetParamInt / Float
+#include "SR_GameServer/GObj.h"                 // CReferenceData::GetParamInt / Float
 #include "SR_GameServer/GObjPC.h"
 #include "SR_GameServer/GObjPC_COSManager.h"
 #include "SR_GameServer/GStorage.h"
@@ -46,27 +46,29 @@ BOOL IsEqualLocale(const char* pszA, const char* pszB)
 
 CReferenceData* GameRefData()
 {
-    return reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData());
+    return GetSingleton_CGameReferenceData();
 }
 
 // The parameter readers of LoadParams: the group is the world reference's
 // ConfigGroupCodeName128; each read asserts the reference data first.
 BOOL ReadParamString(const char* pszName, const RefGameWorld* pRef, std::string& strOut)
 {
-    return GameReferenceData_GetParamString(pszName, GetSingleton_CGameReferenceData(),
-                                            pRef->ConfigGroupCodeName128, strOut);
+    return GetSingleton_CGameReferenceData()->GetParamString(pszName, pRef->ConfigGroupCodeName128,
+                                                             strOut);
 }
 
 BOOL ReadParamInt(const char* pszName, const RefGameWorld* pRef, int* pnValue)
 {
-    return GameReferenceData_GetParamInt(pszName, GetSingleton_CGameReferenceData(),
-                                         (const BYTE*)&pRef->ConfigGroupCodeName128, pnValue);
+    return GetSingleton_CGameReferenceData()->GetParamInt(pszName,
+                                                          (const BYTE*)&pRef->ConfigGroupCodeName128,
+                                                          pnValue);
 }
 
 BOOL ReadParamFloat(const char* pszName, const RefGameWorld* pRef, float* pfValue)
 {
-    return GameReferenceData_GetParamFloat(pszName, GetSingleton_CGameReferenceData(),
-                                           (const BYTE*)&pRef->ConfigGroupCodeName128, pfValue);
+    return GetSingleton_CGameReferenceData()->GetParamFloat(pszName,
+                                                            (const BYTE*)&pRef->ConfigGroupCodeName128,
+                                                            pfValue);
 }
 
 // A parameter "ON" sets the flag to 1; anything else leaves it.
@@ -139,7 +141,7 @@ void ReadSpecialTarget(const RefGameWorld* pRef, std::string& strValue, const ch
     strValue.assign("", (size_t)0);
     if (ReadParamString(pszWorld, pRef, strValue) == 1)
     {
-        const BYTE* pWorld = (const BYTE*)((CReferenceData*)(GetSingleton_CGameReferenceData()))->FindGameWorldByCodeName(strValue);
+        const BYTE* pWorld = (const BYTE*)GetSingleton_CGameReferenceData()->FindGameWorldByCodeName(strValue);
         if (pWorld)
             *pwWorldID = *(const WORD*)pWorld;
     }
@@ -221,11 +223,10 @@ CDataDrivenGameWorld::~CDataDrivenGameWorld()
 }
 
 // CDataDrivenGameWorld::vf04
-int CDataDrivenGameWorld::Release()
+void CDataDrivenGameWorld::Release()
 {
     CGameWorld::Release();
     ReleaseLayerObjects();
-    return 0;
 }
 
 // CDataDrivenGameWorld::vf06
@@ -244,11 +245,11 @@ void* CDataDrivenGameWorld::SpawnObject(DWORD dwWorldRegion, int nOwner, const B
 }
 
 // CDataDrivenGameWorld::vf10
-int CDataDrivenGameWorld::Slot10(const WORD* pwWorldID, WORD wKind, DWORD a3, DWORD a4)
+int CDataDrivenGameWorld::Slot10(const WORD* pwWorldID, WORD wKind, DWORD dwArg1, DWORD dwArg2)
 {
     if (*pwWorldID != (WORD)m_pRef->ID)
         BSAssertFail();
-    return CGameWorld::Slot10(pwWorldID, wKind, a3, a4);
+    return CGameWorld::Slot10(pwWorldID, wKind, dwArg1, dwArg2);
 }
 
 // CDataDrivenGameWorld::vf14 (0x60A070; CGameWorld_Normalize_A inherits it): CGameWorld's entry,
@@ -270,9 +271,9 @@ BYTE CDataDrivenGameWorld::OnObjectEnter(WORD wLayerID, CGObj* pObj)
         GetSingleton_CGuildWarManager()->AddTempleUser(pPC);
     if (!m_dwCoolTimeGroupID || m_bCoolTime != 1)
         return 1;
-    if (GObjChar_HasEntry(pPC, 12, m_dwCoolTimeGroupID) == 1)
+    if (pPC->HasTimedJob(TIMED_JOB_ENTER_WORLD_GROUP, m_dwCoolTimeGroupID) == 1)
     {
-        CTimedJob* pEntry = GObjChar_FindEntry12(pPC, m_dwCoolTimeGroupID);
+        CTimedJob* pEntry = pPC->FindEnterWorldGroupJob(m_dwCoolTimeGroupID);
         if (!pEntry)
             return 31;
         CGameWorldLayer* pLayer = GetLayer(wLayerID);
@@ -351,7 +352,7 @@ BYTE CDataDrivenGameWorld::CloseLayer(WORD wLayerID)
 }
 
 // CDataDrivenGameWorld::vf19
-int CDataDrivenGameWorld::Slot19()
+int CDataDrivenGameWorld::IsSiegeDungeon()
 {
     return (int)m_bSiegeDungeon;
 }
@@ -408,7 +409,7 @@ DWORD CDataDrivenGameWorld::CheckEnter(CGObjPC* pPC, WORD wLayerID)
         CGameWorld* pWorld = GetSingleton_CGameWorldMgr()->FindWorld(wWorldID);
         if (!pWorld)
             return 2;
-        if (pWorld->Slot49() != 1 || pWorld->GetID() == GetID())
+        if (pWorld->IsUserCountingOnTemple() != 1 || pWorld->GetID() == GetID())
         {
             int nMerchantHunter;
             int nThief;
@@ -416,24 +417,25 @@ DWORD CDataDrivenGameWorld::CheckEnter(CGObjPC* pPC, WORD wLayerID)
             DWORD dwTotal = (DWORD)(nMerchantHunter + nThief);
             if (m_dwTempleMinimum <= dwTotal)
             {
-                // BUG(GS-2192): the suit of slot 8 is not tested for NULL here.
+                // Without a suit in slot 8 the rate checks are skipped (the original calls it
+                // through NULL).
                 CGItem* pSuit = pPC->m_Inventory.GetItem(8);
                 WORD wRateMH = (WORD)((DWORD)(100 * nMerchantHunter) / dwTotal);
                 WORD wRateThief = (WORD)((DWORD)(100 * nThief) / dwTotal);
-                if ((pSuit->IsJobSuitType3() || pSuit->IsTraderSuit())
+                if (pSuit && (pSuit->IsJobSuitType3() || pSuit->IsTraderSuit())
                     && wRateMH >= m_nTempleRateMerchantHunter)
                 {
                     return 21;
                 }
-                if (pSuit->IsJobSuitType2() && wRateThief >= m_nTempleRateThief)
+                if (pSuit && pSuit->IsJobSuitType2() && wRateThief >= m_nTempleRateThief)
                     return 21;
             }
         }
     }
     if (m_dwCoolTimeGroupID && m_bCoolTime == 1
-        && GObjChar_HasEntry(pPC, 12, m_dwCoolTimeGroupID) == 1)
+        && pPC->HasTimedJob(TIMED_JOB_ENTER_WORLD_GROUP, m_dwCoolTimeGroupID) == 1)
     {
-        CTimedJob* pEntry = GObjChar_FindEntry12(pPC, m_dwCoolTimeGroupID);
+        CTimedJob* pEntry = pPC->FindEnterWorldGroupJob(m_dwCoolTimeGroupID);
         if (!pEntry)
             return 31;
         CGameWorldLayer* pLayer = GetLayer(wLayerID);
@@ -489,7 +491,7 @@ BYTE CDataDrivenGameWorld::GetEntryKind(CGObjPC* pPC, DWORD* pdwInstance)
 }
 
 // CDataDrivenGameWorld::vf28
-float CDataDrivenGameWorld::Slot28()
+float CDataDrivenGameWorld::GetEntryUntouchableTime()
 {
     return m_fEntryUntouchableTime;
 }
@@ -508,14 +510,16 @@ BYTE CDataDrivenGameWorld::CheckWorldLayer(const WORD* pwWorldLayer)
     {
         LogPrintf(0x2000000, "not exists GameWorld = %d !!", pwWorldLayer[0]);
         BSAssertFail();
+        return 0;
     }
-    // BUG(GS-2191): a missing world is read through NULL after the assert, and a missing
-    // reference is logged with the ID read through NULL.
+    // A missing world or reference fails the check, the reference with the world ID in the log
+    // (the original goes on through NULL and logs the ID read from address 0).
     const RefGameWorld* pRef = pWorld->GetRefRow();
     if (!pRef)
     {
-        LogPrintf(0x2000000, "Invalid RefGameWorld = %d!!", ((const RefGameWorld*)NULL)->ID);
+        LogPrintf(0x2000000, "Invalid RefGameWorld = %d!!", pwWorldLayer[0]);
         BSAssertFail();
+        return 0;
     }
     if (pWorld->GetLayer(pwWorldLayer[1]))
         return 1;
@@ -527,13 +531,13 @@ BYTE CDataDrivenGameWorld::CheckWorldLayer(const WORD* pwWorldLayer)
 }
 
 // CDataDrivenGameWorld::vf48
-int CDataDrivenGameWorld::Slot48()
+int CDataDrivenGameWorld::IsCosRidingAllowed()
 {
     return m_bLimitNotRiding != 1;
 }
 
 // 0x60AAF0
-int CDataDrivenGameWorld::Slot49()
+int CDataDrivenGameWorld::IsUserCountingOnTemple()
 {
     return (int)m_bUserCountingTemple;
 }
@@ -564,13 +568,13 @@ int CDataDrivenGameWorld::GetEntryPoint(CGObjPC* pPC, WORD* pwWorldID, GOBJ_ENTR
 }
 
 // CDataDrivenGameWorld::vf52
-int CDataDrivenGameWorld::Slot52()
+int CDataDrivenGameWorld::IsUniqueSpawnMsgControlled()
 {
     return (int)m_bNotifyUniqueSpawn;
 }
 
 // CDataDrivenGameWorld::vf53
-int CDataDrivenGameWorld::Slot53()
+int CDataDrivenGameWorld::IsNoSpawnOverMaxLevel()
 {
     return m_bNoSpawnOverMaxLevel;
 }
@@ -600,9 +604,8 @@ WORD CDataDrivenGameWorld::CreateRelayEntry(CGObjPC* pPC, DWORD* pdwInstance)
         return 2;
     // The member info's +0x54 holds the world (low WORD) and the layer (high WORD) here.
     DWORD dwWorldLayer = pMaster->m_Info.m_dwAngle;
-    // BUG(GS-2193): the master's world is not tested for NULL.
     CGameWorld* pWorld = GetSingleton_CGameWorldMgr()->FindWorld((WORD)dwWorldLayer);
-    if (GetID() != pWorld->GetID())
+    if (!pWorld || GetID() != pWorld->GetID())
         return 18;
     *(WORD*)pdwInstance = HIWORD(dwWorldLayer);
     return 1;
@@ -695,8 +698,7 @@ void CDataDrivenGameWorld::LoadParams(const RefGameWorld* pRef)
     {
         m_bNoSpawnOverMaxLevel = 1;
     }
-    const BYTE* pWorld = GameReferenceData_FindWorld(GetSingleton_CGameReferenceData(),
-                                                     (WORD)pRef->ID);
+    const BYTE* pWorld = GetSingleton_CGameReferenceData()->FindWorld((WORD)pRef->ID);
     if (pWorld)
     {
         int nGroupID = *(const int*)(pWorld + 8);
@@ -737,7 +739,7 @@ int CDataDrivenGameWorld::SpawnWorldNPCs(const DWORD* pdwWorldLayer,
 {
     typedef std::vector<RefGameWorldNPCEntry> EntryVector;
     const EntryVector* pvecEntry = reinterpret_cast<const EntryVector*>(
-        GameReferenceData_FindAA4ByName(GetSingleton_CGameReferenceData(), *pstrCodeName));
+        GetSingleton_CGameReferenceData()->FindAA4ByName(*pstrCodeName));
     if (!pvecEntry)
     {
         LogPrintf(0x2000000, "Not Exits RefGameWorldNPC Data !!! InstanceWorldCodeName = %s!!",
@@ -780,6 +782,7 @@ void CDataDrivenGameWorld::ReleaseLayerObjects()
          ++it)
     {
         ReleaseObjects(it->second);
+        delete it->second;
     }
     m_mapLayerObject.clear();
 }
@@ -790,7 +793,6 @@ void CDataDrivenGameWorld::AddLayerObject(WORD wLayerID, CGObj* pObj)
     LayerObjectMap::iterator it = m_mapLayerObject.find(wLayerID);
     if (it == m_mapLayerObject.end())
     {
-        // BUG(GS-3350): the vector is never deleted (ReleaseLayerObjects only empties it).
         std::vector<CGObj*>* pVector = new std::vector<CGObj*>;
         pVector->push_back(pObj);
         m_mapLayerObject.insert(LayerObjectMap::value_type(wLayerID, pVector));
@@ -806,6 +808,7 @@ void CDataDrivenGameWorld::ReleaseLayerObjects(WORD wLayerID)
     if (it == m_mapLayerObject.end())
         return;
     ReleaseObjects(it->second);
+    delete it->second;
     m_mapLayerObject.erase(it);
 }
 
@@ -918,9 +921,10 @@ WORD CDataDrivenGameWorld::CreatePartyEntry(CGObjPC* pPC, DWORD* pdwInstance)
         if (!pMaster)
             return 2;
         DWORD dwWorldLayer = pMaster->m_Info.m_dwAngle;
-        // BUG(GS-2193): the master's world is not tested for NULL.
-        WORD wWorldID = (WORD)GetSingleton_CGameWorldMgr()->FindWorld((WORD)dwWorldLayer)
-                            ->GetRefRow()->ID;
+        CGameWorld* pMasterWorld = GetSingleton_CGameWorldMgr()->FindWorld((WORD)dwWorldLayer);
+        if (!pMasterWorld)
+            return 18;
+        WORD wWorldID = (WORD)pMasterWorld->GetRefRow()->ID;
         if (*(const WORD*)&m_pRef->ID != wWorldID)
             return 18;
         DWORD dwWorldID = wWorldID;
@@ -936,9 +940,8 @@ WORD CDataDrivenGameWorld::CreatePartyEntry(CGObjPC* pPC, DWORD* pdwInstance)
             *(WORD*)pdwInstance = HIWORD(dwWorldLayer);
             return 1;
         }
-        // BUG(GS-3352): the entry count goes back down through the record without the NULL
-        // test of the raise.
-        pData->SetColumn(&CharInstanceGameWorldData::EnterCount, pData->EnterCount - 1);
+        if (pData)
+            pData->SetColumn(&CharInstanceGameWorldData::EnterCount, pData->EnterCount - 1);
         return 2;
     }
 

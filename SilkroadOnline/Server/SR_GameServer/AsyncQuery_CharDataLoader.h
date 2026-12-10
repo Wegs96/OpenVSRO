@@ -112,10 +112,6 @@ BOOL DB_Select_CharCollectionBook(PCData* pData, DWORD dwCharID);
 // then the slot (CInstanceSlot slot 9) of every record by its position.
 void SlotList_ToVector(CDBRecordList* pSlots, CharData::ValueVector* pVector);
 
-// sub_44A830 (__stdcall): the same code as SlotList_ToVector for the vector of a linked storage
-// entry.
-void ItemEntry_SetSlots(PCDATA_ITEM_ENTRY* pEntry, CDBRecordList* pSlots);
-
 // ---------------------------------------------------------------------------------------------
 // Defined by GS35 (CGObjPC)
 
@@ -222,11 +218,3 @@ class CGObjChar;
 
 class CGItem;
 
-// CGStorage::FindItemByDBID (0x4B85F0, storage in esi; GStorageOP.cpp): the item with the
-// DBID, NULL when there is none.
-class CPCInventory;
-
-inline CGItem* Storage_FindItemByDBID(CPCInventory* pStorage, __int64 nDBID)
-{
-    return ((CGStorage*)pStorage)->FindItemByDBID(nDBID);
-}

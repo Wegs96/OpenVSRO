@@ -6,7 +6,7 @@
 #include <string>
 
 #include "ServerCommon/ReferenceData.h"            // CReferenceData::m_mapRegion, RefRegionRow
-#include "SR_GameServer/GameExtern.h"              // GameReferenceData_FindObjByCodeName
+#include "SR_GameServer/GameExtern.h"              // CReferenceData::FindObjByCodeName
 #include "SR_GameServer/GameServerExtern.h"        // GetSingleton_CGameReferenceData
 #include "SR_GameServer/GObj.h"
 #include "SR_GameServer/MapFind.h"                 // MapFindValue
@@ -99,7 +99,7 @@ int CQNO_RM_SLAVE2_2::OnEvent24(IGObj* pPlayer, int /*nEvent*/, int /*nKind*/, I
         operator delete(pPos);
         return 0;
     }
-    CReferenceData* pRefData = reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData());
+    CReferenceData* pRefData = GetSingleton_CGameReferenceData();
     RefRegionRow* pRegion = MapFindValue(pRefData->m_mapRegion, (DWORD)pPos->wRegionID);
     if (!pRegion)
     {
@@ -115,11 +115,10 @@ int CQNO_RM_SLAVE2_2::OnEvent24(IGObj* pPlayer, int /*nEvent*/, int /*nKind*/, I
         float fAngle = (float)(fUnit * 6.283185482025146 + 0.0);
         fUnit = (float)((double)rand() / 32767.0);
         float fRadius = (float)(fUnit * 20.0 + 0.0);
-        const BYTE* pRefMob = GameReferenceData_FindObjByCodeName(GetSingleton_CGameReferenceData(),
-                                                                  std::string(s_pszSlave22Mob));
+        const BYTE* pRefMob = GetSingleton_CGameReferenceData()->FindObjByCodeName(std::string(s_pszSlave22Mob));
         if (!pRefMob)
         {
-            // BUG(GS-3872): the 14-byte position block is not freed on this path.
+            operator delete(pPos);
             return 0;
         }
         DWORD dwAI = g_pEventGameServer->GetAIOfCodeName(std::string(s_pszSlave22Mob), 0);
@@ -278,9 +277,8 @@ int CQNO_RM_SLAVE2_2::OnSecondNPCTalk(IGObj* pNPC, int /*nEvent*/, int nKind, IG
                 }
                 else
                 {
-                    // BUG(GS-2464): the code name is formatted with %d (as GS-2463).
                     g_pEventGameServer->Log(
-                        0x2000000, "fail pay quest. because don`t have QuestData : %d[%d] - >%s",
+                        0x2000000, "fail pay quest. because don`t have QuestData : %s[%d] - >%s",
                         m_strCodeName.c_str(), m_dwID, pPlayer->GetCharName());
                 }
             }

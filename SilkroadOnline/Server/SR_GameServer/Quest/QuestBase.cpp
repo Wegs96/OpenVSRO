@@ -21,7 +21,7 @@
 #include "SR_GameServer/GameEventArg.h"           // CGameEventArg (COnDead)
 #include "SR_GameServer/Quest/QEV_WINTER_EVENT_2009.h"  // sQuestReward
 #include "SR_GameServer/EventHandlers.h"         // CEventHandlers::AddBeforeHandler (C129)
-#include "SR_GameServer/GameExtern.h"            // GameReferenceData_FindObjByCodeName (C129)
+#include "SR_GameServer/GameExtern.h"            // CReferenceData::FindObjByCodeName (C129)
 
 // 0xD6A9F0 (EventHandlers.cpp): the global event handlers (LuaEventRegister).
 extern CEventHandlers* g_pGlobalEventHandlers;
@@ -35,7 +35,7 @@ CQuestBase::CQuestBase(const char* pszCodeName)
 }
 
 // sub_869B60 (chunk 60; the same code as the event scripts' sub_930820 in NormalEvent.cpp).
-// BUG(GS-2391): the find handle is never closed (no FindClose), on every path.
+// The find handle is closed on every path (the binary never closes it).
 int QuestScript_LoadFiles()
 {
     std::string strPath;
@@ -50,6 +50,7 @@ int QuestScript_LoadFiles()
         if (!g_QuestScriptState.DoFile(strPath.c_str()))
         {
             BSAssertFail();
+            FindClose(hFind);
             return 0;
         }
         while (FindNextFileA(hFind, &findData))
@@ -59,9 +60,11 @@ int QuestScript_LoadFiles()
             if (!g_QuestScriptState.DoFile(strPath.c_str()))
             {
                 BSAssertFail();
+                FindClose(hFind);
                 return 0;
             }
         }
+        FindClose(hFind);
     }
     return 1;
 }
@@ -212,10 +215,22 @@ int LuaSetStartCodition(lua_State* L)
     block.m_nHwanLevel = 0;
     block.m_nNPCHandlerCount = 0;
     memset(block.m_aapszMenu, 0, sizeof(block.m_aapszMenu));
-    // BUG(GS-3672): the whole block is zero-filled, its string, the five name vectors, the map
-    // and the player / object of the running script included (their buffers leak; the map
-    // loses its head node).
-    memset(&block, 0, sizeof(sQuestScriptBlock));
+    // The whole block is zeroed; the binary memsets over its string, the five name vectors and
+    // the map as well (their buffers leak, the map loses its head node), here they are cleared.
+    memset(&block, 0, FIELD_OFFSET(sQuestScriptBlock, m_str50));
+    block.m_str50.clear();
+    memset(&block.m_dwQuestID, 0, FIELD_OFFSET(sQuestScriptBlock, m_vec2F74) -
+                                      FIELD_OFFSET(sQuestScriptBlock, m_dwQuestID));
+    block.m_vec2F74.clear();
+    block.m_vec2F84.clear();
+    block.m_vec2F94.clear();
+    block.m_vec2FA4.clear();
+    block.m_vec2FB4.clear();
+    block.m_map2FC4.clear();
+    block.m_pPlayer = NULL;
+    block.m_pObject = NULL;
+    block.m_nKind = 0;
+    block.m_dwHandlers = 0;
     int nEnd = ArgInt(1) + 2;
     for (int i = 2; i < nEnd; ++i)
         g_pQuestScriptData->m_Block.m_dwFlags |= ArgI64(i);
@@ -436,21 +451,36 @@ int LuaSetDeliverMissionData_EX(lua_State* L)
     ++nArg;
     block.m_abyDeliver2Count[m] = byCount;
     if (byCount > 10)
-        BSAssertFail();         // BUG(GS-3675): the list is filled anyway
-    for (int i = 0; block.m_abyDeliver2Count[m] > i; ++i)
     {
-        block.m_aanDeliver2Count[m][i] = ArgInt(nArg);
+        BSAssertFail();         // the entries past ten are read but not stored
+        block.m_abyDeliver2Count[m] = 10;
+    }
+    for (int i = 0; byCount > i; ++i)
+    {
+        int nItemCount = ArgInt(nArg);
         ++nArg;
-        block.m_aapszDeliver2Item[m][i] = ArgStr(nArg);
+        const char* pszItem = ArgStr(nArg);
         ++nArg;
+        if (i < 10)
+        {
+            block.m_aanDeliver2Count[m][i] = nItemCount;
+            block.m_aapszDeliver2Item[m][i] = pszItem;
+        }
     }
     byCount = (BYTE)(int)ArgNum(nArg);
     ++nArg;
     block.m_abyDeliverTalkCount[m] = byCount;
     if (byCount > 8)
-        BSAssertFail();         // BUG(GS-3675)
-    for (int i = 0; block.m_abyDeliverTalkCount[m] > i; ++i)
-        block.m_aapszDeliverTalk[m][i] = ArgStr(nArg++);
+    {
+        BSAssertFail();         // the talks past eight are read but not stored
+        block.m_abyDeliverTalkCount[m] = 8;
+    }
+    for (int i = 0; byCount > i; ++i)
+    {
+        const char* pszTalk = ArgStr(nArg++);
+        if (i < 8)
+            block.m_aapszDeliverTalk[m][i] = pszTalk;
+    }
     block.m_apszMission1CB4[m] = ArgStr(nArg);
     ++nArg;
     block.m_anMission1CD4[m] = ArgInt(nArg++);
@@ -537,14 +567,18 @@ int LuaSetCollectionItemMissionData_EX(lua_State* L)
     return 0;
 }
 
-// sub_86B590 "LuaSetDependencyQuestCount" (count, counts...): at most 17 (asserted).
+// sub_86B590 "LuaSetDependencyQuestCount" (count, counts...): at most 17 (asserted, cut to
+// 17).
 int LuaSetDependencyQuestCount(lua_State* L)
 {
     sQuestScriptBlock& block = Block();
     int nCount = ArgInt(1);
     block.m_nDependencyCount = nCount;
     if (nCount > 17)
-        BSAssertFail();         // BUG(GS-3675): the counts are stored anyway
+    {
+        BSAssertFail();
+        block.m_nDependencyCount = 17;
+    }
     for (int i = 0; i < block.m_nDependencyCount; ++i)
         block.m_anDependency[i] = ArgInt(i + 2);
     return 0;
@@ -816,7 +850,7 @@ int LuaQuestInsertNpc(lua_State* L)
 
 // sub_86C4B0 "InsertQuestMenuStringList" (-, count, (key, text)...): the texts of the next
 // quest NPC by their BASIC_MENUSTRING_* keys; a matched key reads its text argument again.
-// BUG(GS-3675): the NPC index is not bounded (5 NPCs).
+// Past the fifth NPC the texts are not stored.
 int InsertQuestMenuStringList(lua_State* L)
 {
     struct MenuKey
@@ -853,7 +887,7 @@ int InsertQuestMenuStringList(lua_State* L)
         ++nArg;
         for (int k = 0; k < (int)(sizeof(s_aKey) / sizeof(s_aKey[0])); ++k)
         {
-            if (IsKey(s_aKey[k].pszName, pszKey))
+            if (nNPC < 5 && IsKey(s_aKey[k].pszName, pszKey))
                 g_pQuestScriptData->m_Block.m_aapszMenu[nNPC][s_aKey[k].nSlot] = ArgStr(i + nArg);
         }
     }
@@ -934,8 +968,7 @@ int LuaQuestShowMenu(lua_State* L)
 }
 
 // sub_86CE00 "LuaQuestShowMenuCommon" (page, quest ID, text, first answer, answer count, NPC
-// handler): a menu with the quest's common answers (m_apszAnswer, sub_928680).
-// BUG(GS-3675): more than five answers overflow the local array.
+// handler): a menu with the quest's common answers (m_apszAnswer, sub_928680), at most five.
 int LuaQuestShowMenuCommon(lua_State* L)
 {
     IGObj* pPlayer = Block().m_pPlayer;
@@ -948,6 +981,8 @@ int LuaQuestShowMenuCommon(lua_State* L)
     CBasicQuest* pQuest = FindQuestByID(dwQuestID, (CBasicQuest*)(DWORD_PTR)pszText); // GS-3670
     QuestScript::GetMenuContext(pPlayer)->m_dwPage = (DWORD)nPage;
     const char* apszAnswer[5];
+    if (nCount > 5)
+        nCount = 5;
     for (int i = 0; i < nCount; ++i)
         apszAnswer[i] = pQuest->m_apszAnswer[i + nFirst];
     pPlayer->ShowMenu(dwQuestID, 4, (DWORD)(DWORD_PTR)pszText, (DWORD)(DWORD_PTR)apszAnswer,
@@ -1462,9 +1497,12 @@ int LuaMobSpawn(lua_State* L)
     fUnit = (float)((double)rand() / 32767.0);
     float fRadius = (float)(fUnit * 10.0 + 90.0);
     std::string strCodeName(pszCodeName);
-    // BUG(GS-3791): the reference object is not checked; an unknown code name reads +8 of NULL.
-    const BYTE* pRefObj = GameReferenceData_FindObjByCodeName(GetSingleton_CGameReferenceData(),
-                                                              std::string(strCodeName.c_str()));
+    const BYTE* pRefObj = GetSingleton_CGameReferenceData()->FindObjByCodeName(std::string(strCodeName.c_str()));
+    if (!pRefObj)                               // an unknown code name: not spawned (0)
+    {
+        g_QuestScriptState.PushNumber(0.0);
+        return 1;
+    }
     __int64* pValue = pPlayer->GetWorldLayerData(pszName);
     DWORD dwAI = g_pEventGameServer->GetAIOfCodeName(strCodeName, byKind);
     GOBJ_PLACE place;

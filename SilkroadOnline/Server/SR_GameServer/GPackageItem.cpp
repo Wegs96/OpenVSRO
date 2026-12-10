@@ -7,7 +7,7 @@
 #include "BSLib/BSDebug.h"
 #include "ServerFramework/ServerDataExtern.h"   // LogPrintf
 #include "SR_GameServer/GameTime.h"
-#include "SR_GameServer/GameExtern.h"          // g_pManager_D6A9B4, GameReferenceData_FindObjByCodeName
+#include "SR_GameServer/GameExtern.h"          // g_pManager_D6A9B4, CReferenceData::FindObjByCodeName
 #include "SR_GameServer/GameServerExtern.h"    // GetSingleton_CGameReferenceData
 #include "SR_GameServer/EventArg.h"            // CGameWorldMgr::Broadcast
 
@@ -15,7 +15,7 @@
 #include "SR_GameServer/GObjCOS.h"
 #include "SR_GameServer/GItem.h"
 #include "SR_GameServer/MainProcess.h"          // GetSingleton_CMainProcess
-#include "SR_GameServer/TrijobMgr.h"            // Trade_GetCartValueLimit
+#include "SR_GameServer/TrijobMgr.h"            // CGObjPC::GetCartValueLimit
 #include "BSNet/Msg.h"
 #include "ServerCommon/ByteStream.h"
 #include "ServerCommon/InstanceRecords.h"
@@ -34,8 +34,8 @@
 #include "SR_GameServer/AsyncQuery_Trijob.h"
 #include "SR_GameServer/Formulae.h"             // GetSingleton_CFormulae
 #include "SR_GameServer/GameTime.h"             // CharData
-#include "SR_GameServer/GameWorldExtern.h"      // CGObj::GetPlace, GObjChar_HasEntry
-#include "SR_GameServer/GItemExpendable.h"      // GObjServiceSet_HasEntry
+#include "SR_GameServer/GameWorldExtern.h"      // CGObj::GetPlace, CGObjPC::HasServiceEntry
+#include "SR_GameServer/GItemExpendable.h"      // CTimedJobManager::HasEntry
 #include "SR_GameServer/GItemStorage.h"
 #include "SR_GameServer/GObjNPCNPC.h"
 #include "SR_GameServer/GStorage.h"
@@ -221,25 +221,24 @@ BOOL CManager_D6A9B4::AddEntry(AI_SPAWN_ENTRY* pEntry)
 }
 
 // sub_615B20
-BOOL AISpawnEntry_InitSnowman(AI_SPAWN_ENTRY* pEntry, float fWeight)
+BOOL AI_SPAWN_ENTRY::InitSnowman(float fWeight)
 {
     const BYTE* pRef;
     {
         std::string strCodeName("MOB_EV_WINTER_SNOWMAN");
-        pRef = GameReferenceData_FindObjByCodeName(GetSingleton_CGameReferenceData(),
-                                                   strCodeName);
+        pRef = GetSingleton_CGameReferenceData()->FindObjByCodeName(strCodeName);
     }
     if (!pRef)
         return BSAssertFail();
-    pEntry->fWeight = fWeight;
-    pEntry->dwEnabled = 1;
-    pEntry->dw00 = 20000;
-    pEntry->dw08 = 1;
-    *(DWORD*)&pEntry->wFixedDamage = 1;         // the WORDs +1C / +1E as one DWORD
-    pEntry->dw20 = 1;
-    pEntry->dwKind = 1;
-    *(DWORD*)&pEntry->byKind = 0;               // +18 .. +1B
-    pEntry->dwRefObjID = *(const DWORD*)(pRef + 8);
+    this->fWeight = fWeight;
+    dwEnabled = 1;
+    dw00 = 20000;
+    dw08 = 1;
+    *(DWORD*)&wFixedDamage = 1;         // the WORDs +1C / +1E as one DWORD
+    dw20 = 1;
+    dwKind = 1;
+    *(DWORD*)&byKind = 0;               // +18 .. +1B
+    dwRefObjID = *(const DWORD*)(pRef + 8);
     return TRUE;
 }
 
@@ -250,7 +249,7 @@ BOOL CManager_D6A9B4::AddSnowmanEntry(float fWeight)
     if (pEntry)
     {
         memset(pEntry, 0, sizeof(AI_SPAWN_ENTRY));
-        AISpawnEntry_InitSnowman(pEntry, fWeight);
+        pEntry->InitSnowman(fWeight);
     }
     return AddEntry(pEntry);
 }
@@ -290,7 +289,7 @@ int CGPackageItem::Initialize(CShopApp* pOwner, const RefPackageItem* pRef)
 // CGPackageItem::vf03. With the shard flag +0x42404 of the main process set
 // (m_ShardInfo.bTeenage) and a package of one scrap item: an item that is no trade good gives
 // 2 when its slot 263 is set; a trade good needs the buyer's cart (2 without), the cart's
-// inventory value plus one item must stay within Trade_GetCartValueLimit (0x1893 otherwise),
+// inventory value plus one item must stay within CGObjPC::GetCartValueLimit (0x1893 otherwise),
 // and a count that does not fit is cut to what fits (at most 0x7FFF; *pwCount, *pnPrice; 1).
 // Everything else goes to the base. The item vector is copied first (the binary's local copy).
 WORD CGPackageItem::CalcPrice(__int64* pnPrice, WORD* pwCount, void* pBuyer)
@@ -312,12 +311,12 @@ WORD CGPackageItem::CalcPrice(__int64* pnPrice, WORD* pwCount, void* pBuyer)
         return 2;
     __int64 nPrice = pItem->GetRefPrice();
     __int64 nValue = pPC->m_COSManager.GetCart()->GetInventoryValue();
-    __int64 nLimit = Trade_GetCartValueLimit(pPC);
+    __int64 nLimit = pPC->GetCartValueLimit();
     if (nValue + nPrice > nLimit)
         return 0x1893;
-    if (nValue + *pnPrice <= nLimit)
+    // A trade good whose reference price is 0 always fits.
+    if (!nPrice || nValue + *pnPrice <= nLimit)
         return CPackageItem::CalcPrice(pnPrice, pwCount, pBuyer);
-    // BUG(GS-2531): a trade good whose reference price is 0 divides by zero here.
     __int64 nCount = (nLimit - nValue) / nPrice;
     if (nCount < 0)
         return 0x1893;
@@ -448,13 +447,19 @@ int CGShop::LoadGoods()
 // ---------------------------------------------------------------------------------------------
 // The shop operations (chunk 77: the pending shop rows of chunks 43 and 75)
 
+// The stock quantity record (CShopApp::LoadStockQuantity).
+CInstanceShopItemStockQuantity* CPackageItem::GetStockRecord() const
+{
+    return static_cast<CInstanceShopItemStockQuantity*>(m_pRecord18);
+}
+
 namespace
 {
 
 // The reference data of the game server (0xD6AA14) has the CReferenceData layout.
 CReferenceData* Shop_GetRefData()
 {
-    return reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData());
+    return GetSingleton_CGameReferenceData();
 }
 
 // The price list of a storage update (STORAGE_UPDATE_LIST, sub_42FAB0 resets it) is a RefPrice:
@@ -464,12 +469,6 @@ C_ASSERT(sizeof(STORAGE_UPDATE_LIST) == sizeof(RefPrice));
 RefPrice* Shop_GetUpdatePrice(STORAGE_UPDATE* pUpdate)
 {
     return reinterpret_cast<RefPrice*>(&pUpdate->m_List);
-}
-
-// The stock quantity record of a package item (CShopApp::LoadStockQuantity).
-CInstanceShopItemStockQuantity* Shop_GetStock(CPackageItem* pPackageItem)
-{
-    return static_cast<CInstanceShopItemStockQuantity*>(pPackageItem->m_pRecord18);
 }
 
 // The token stacks of the kind (refreshed from the inventory): FALSE without stacks, else the
@@ -557,7 +556,7 @@ CGPackageItem* CGShop::GetPackageItem(WORD wTab, BYTE bySlot)
 
 // sub_617000. The gold amounts go through RefPrice::SetCost (the binary inlines it: the amount
 // 0x7FFFFFFFFFFFFFFF is asserted, a second silk price asserted and not stored). A trade good
-// whose reference price is 0 divides by zero as in BUG(GS-2531).
+// whose reference price is 0 always fits the cart.
 WORD CGShop::CalcBuyPrice(RefPrice* pPrice, CGPackageItem* pPackageItem, WORD wCount,
                           CGObjPC* pPC, BOOL bWithTax)
 {
@@ -575,14 +574,14 @@ WORD CGShop::CalcBuyPrice(RefPrice* pPrice, CGPackageItem* pPackageItem, WORD wC
                 return 2;
             __int64 nItemPrice = pItem->GetRefPrice();
             __int64 nValue = pPC->m_COSManager.GetCart()->GetInventoryValue();
-            __int64 nLimit = Trade_GetCartValueLimit(pPC);
+            __int64 nLimit = pPC->GetCartValueLimit();
             if (nValue + nItemPrice > nLimit)
                 return 0x1893;
             RefPrice price;
             CShopApp::CalcPrice(pPackageItem, &price, &wCount, pPC);
             if (!(price.dwMask & 1))
                 return 2;
-            if (nValue + price.aCost[0] > nLimit)
+            if (nItemPrice && nValue + price.aCost[0] > nLimit)
             {
                 __int64 nCount = (nLimit - nValue) / nItemPrice;
                 if (nCount < 0)
@@ -778,7 +777,7 @@ WORD CGShop::CheckBuy(CGObjPC* pPC, CGStorage* pStorage, int nFirst, STORAGE_UPD
     if (pUpdate->m_byOperation == 0x18 && pUpdate->m_str11C != pPackageItem->m_pRef->CodeName128)
         return 0x18AB;
 
-    if (ShopGoods_IsSingleScrap(pPackageItem))
+    if (pPackageItem->IsSingleScrap())
     {
         CGItem* pItem = pPackageItem->GetFirstItem();
         if (!pItem)
@@ -803,7 +802,7 @@ WORD CGShop::CheckBuy(CGObjPC* pPC, CGStorage* pStorage, int nFirst, STORAGE_UPD
                         return 2;
                     __int64 nItemPrice = pItem->GetRefPrice();
                     __int64 nValue = pPC->m_COSManager.GetCart()->GetInventoryValue();
-                    __int64 nLimit = Trade_GetCartValueLimit(pPC);
+                    __int64 nLimit = pPC->GetCartValueLimit();
                     if (nValue + nItemPrice > nLimit)
                         return 0x1893;
                     RefPrice price;
@@ -830,12 +829,12 @@ WORD CGShop::CheckBuy(CGObjPC* pPC, CGStorage* pStorage, int nFirst, STORAGE_UPD
         }
     }
 
-    BYTE byCount = ShopGoods_ClampBuyCount((short)pUpdate->m_wCount, pPackageItem);
+    BYTE byCount = pPackageItem->ClampBuyCount((short)pUpdate->m_wCount);
     if (byCount > 5)
         return 2;
     if (pStorage->FindTotalEmptySlot(nFirst) < byCount)
         return 0x1807;
-    CInstanceShopItemStockQuantity* pStock = Shop_GetStock(pPackageItem);
+    CInstanceShopItemStockQuantity* pStock = pPackageItem->GetStockRecord();
     if (pStock && (WORD)pStock->StockQuantity < byCount)
         return 0x18CF;
     if (pPackageItem->m_pStockPeriod)
@@ -969,7 +968,7 @@ WORD CGShop::CheckBuyItem(CGStorage* pStorage, CGItem* pItem, CGObjPC* pPC, WORD
             {
                 if (!GetSingleton_CMainProcess()->m_ShardInfo.b05)
                     return 0x18AF;
-                if (GObjChar_HasEntry(pPC, 7, 1))
+                if (pPC->HasTimedJob(TIMED_JOB_SPECIAL_TRADE, 1))
                     return 0x18D1;
             }
         }
@@ -1017,7 +1016,7 @@ WORD CGShop::OnItemBought(CGItem* pItem, CGObjPC* pPC, BYTE byTraderFlag)
     if (pItem->IsSpecialtyType2() == 1)
     {
         if (!pPC->vf374() ||
-            !GObjServiceSet_HasEntry((CTimedJobManager*)pPC->vf374(), 7, 0))
+            !((CTimedJobManager*)pPC->vf374())->HasJobWithID(TIMED_JOB_SPECIAL_TRADE, 0))
         {
             if (!pPC->RegisterTimedJob(7, 0, 0, 0, 0, 0, 0, 0, 0, 0))
                 BSAssertFail();
@@ -1053,13 +1052,13 @@ WORD CGShop::PayAndUpdateStock(STORAGE_UPDATE* pUpdate, CGObjPC* pPC, CGPackageI
     PayPrice(&price, pPC, pUpdate, byReason);
     pUpdate->m_adwParam[2] = (DWORD)(DWORD_PTR)GetNPC();
     pUpdate->m_dwGuildID = pPC->GetGuildID();
-    BYTE byCount = ShopGoods_ClampBuyCount((short)pUpdate->m_wCount, pPackageItem);
-    if (!Shop_GetStock(pPackageItem))
+    BYTE byCount = pPackageItem->ClampBuyCount((short)pUpdate->m_wCount);
+    if (!pPackageItem->GetStockRecord())
         return 1;
-    if ((WORD)Shop_GetStock(pPackageItem)->StockQuantity < byCount)
+    if ((WORD)pPackageItem->GetStockRecord()->StockQuantity < byCount)
         BSAssertFail();
-    WORD wQuantity = Shop_GetStock(pPackageItem) ? (WORD)Shop_GetStock(pPackageItem)->StockQuantity : 0;
-    ShopStock_SetQuantity((short)(wQuantity - byCount), pPackageItem);
+    WORD wQuantity = pPackageItem->GetStockRecord() ? (WORD)pPackageItem->GetStockRecord()->StockQuantity : 0;
+    pPackageItem->SetStockQuantity((short)(wQuantity - byCount));
     static_cast<CGShopAppGroup*>(GetGroup())->SendStockInfo(pPC);
     if (!GetNPC())
     {
@@ -1185,7 +1184,7 @@ WORD CGShop::BuyItem(CGObjPC* pPC, CGStorage* pStorage, int nFirst, STORAGE_UPDA
     CGPackageItem* pPackageItem = GetPackageItem(pUpdate->m_by02, pUpdate->m_bySrcSlot);
     pUpdate->m_dwPackageOrder = (DWORD)(DWORD_PTR)pPackageItem;
     std::vector<CGItem*> vecItems(pPackageItem->m_vecItems);
-    BYTE byCount = ShopGoods_ClampBuyCount((short)pUpdate->m_wCount, pPackageItem);
+    BYTE byCount = pPackageItem->ClampBuyCount((short)pUpdate->m_wCount);
     for (std::vector<CGItem*>::iterator it = vecItems.begin(); it != vecItems.end(); ++it)
     {
         CGItem* pItem = *it;
@@ -1423,8 +1422,8 @@ int CGShopAppGroup::SendStockInfo(CGObjPC* pPC)
          it != m_mapStockQuantity.end(); ++it)
     {
         CPackageItem* pPackageItem = it->second;
-        WORD wQuantity = Shop_GetStock(pPackageItem)
-                             ? (WORD)Shop_GetStock(pPackageItem)->StockQuantity
+        WORD wQuantity = pPackageItem->GetStockRecord()
+                             ? (WORD)pPackageItem->GetStockRecord()->StockQuantity
                              : 0;
         if (!pPackageItem->m_pRef)
             BSAssertFail();

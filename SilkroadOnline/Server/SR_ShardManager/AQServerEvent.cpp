@@ -7,6 +7,7 @@
 #include "ServerCommon/InstanceRecords.h"
 #include "ServerCommon/ReferenceData.h"
 #include "ServerFramework/ServerDataExtern.h"
+#include "SR_ShardManager/AQDBLoaders.h"
 #include "SR_ShardManager/AQLogSelector.h"
 #include "SR_ShardManager/ServerEvent.h"
 #include "SR_ShardManager/ShardExtern.h"
@@ -38,9 +39,9 @@ bool AQ_ServerEvent::Execute()
     case 4:
         return ExecDeleteOrUpdateReward();
     default:
-        // BUG(SM-312): the second %d has no argument.
+        // The original passes only the event ID.
         LogPrintf(0x2000001, "Not supported DoWork AQ_ServerEventType[%d]!!!. ServerEventID[%d]",
-                  m_dwServerEventID);
+                  m_nEventType, m_dwServerEventID);
         BSAssertFail();
         return false;
     }
@@ -170,7 +171,8 @@ AQ_ServerEventLog::AQ_ServerEventLog()
 void AQ_ServerEventLog::ReleaseId()
 {
     AQ_Base::ReleaseId();
-    // BUG(SM-315): m_strDesc is not cleared; the next request appends to it.
+    // m_strDesc is cleared too (the original keeps it and the next request appends to it).
+    m_strDesc.clear();
     m_strQuery.clear();
 }
 
@@ -194,12 +196,16 @@ bool AQ_ServerEventLog::ReadRequest(CMsg* pMsg, DWORD dwRelayID)
         return false;
     }
 
+    // The dates of the request go in with their quotes doubled (the original puts them in as
+    // they are).
+    std::string strFrom = AQ_EscapeSqlQuotes(m_strFrom);
+    std::string strTo = AQ_EscapeSqlQuotes(m_strTo);
     char szQuery[0xC00];
     if (StringCchPrintfA(szQuery, 0xC00,
             "SELECT TOP %d ID, EventTime, ServerEventID, LogType, strDesc FROM _LogServerEvent "
             "WITH (NOLOCK) \t\t\t\t\t\t\t\t\t\t\t\t   WHERE ID > %d AND ServerEventID = %d AND "
             "( EventTime >= '%s' AND EventTime <= '%s' )",
-            50, m_dwAfterID, m_dwServerEventID, m_strFrom.c_str(), m_strTo.c_str()) != S_OK)
+            50, m_dwAfterID, m_dwServerEventID, strFrom.c_str(), strTo.c_str()) != S_OK)
     {
         BSAssertFail();
         return false;
@@ -251,7 +257,7 @@ bool AQ_ServerEventLog::Execute()
     if (m_nMode == AQ_SERVER_EVENT_LOG_SELECT)
     {
         BeginResponse(AQ_OPCODE_SERVER_EVENT_LOG);
-        AQ_WriteString(m_pResponse, m_strDesc);
+        m_pResponse->WriteString(m_strDesc.c_str());
         if (!g_pShardDB)
             BSAssertFail();
         CDBTable* pTable = ShardDB_GetLogTable(SHARD_TABLE_LOG_SERVER_EVENT);
@@ -261,11 +267,12 @@ bool AQ_ServerEventLog::Execute()
             m_byResult = AQ_RESULT_FAILED;
             return false;
         }
-        // BUG(SM-313): the selected records are never returned to their table.
+        // The selected records go back to their table (the original keeps them).
         CDBRecordList listRows;
         if (!pTable->SelectCustom(m_strQuery, 3, &listRows, 1))
         {
             m_byResult = AQ_RESULT_NO_ROW;
+            CDBObjectList_DetachAndClear(&listRows, pTable);
             return false;
         }
         CMassiveMsg* pMsg = m_pResponse;
@@ -275,6 +282,7 @@ bool AQ_ServerEventLog::Execute()
         pMsg->Write(&m_byLogType, 1);
         pMsg->Write(&byCount, 1);
         WriteLogRows(&listRows, m_pResponse);
+        CDBObjectList_DetachAndClear(&listRows, pTable);
         return true;
     }
     if (m_nMode == AQ_SERVER_EVENT_LOG_INSERT)
@@ -324,7 +332,7 @@ void AQ_ServerEventLog::WriteLogRows(CDBRecordList* pList, CMassiveMsg* pMsg)
         pMsg->Write(&pLast->EventTime, 16);
         pMsg->Write(&pLast->ServerEventID, 4);
         pMsg->Write(&pLast->LogType, 1);
-        AQ_WriteString(pMsg, pLast->strDesc);
+        pMsg->WriteString(pLast->strDesc.c_str());
     }
     if (!pLast)
         return;
@@ -364,40 +372,35 @@ AQ_ServerEvent* AQ_ServerEvent_Alloc()
     return AQ_ServerEvent::Alloc();
 }
 
-void AQ_ServerEvent_Free(AQ_ServerEvent* pJob)
+BOOL AQ_ServerEvent::InitUpdate(CServerEvent* pEvent)
 {
-    pJob->ReturnToPool();
+    InitServerEventJob(this);
+    m_dwServerEventID = pEvent->GetID();
+    m_dw54 = 0;
+    m_nEventType = 1;
+    m_strQuery.clear();
+    return BuildUpdateQuery(pEvent);
 }
 
-BOOL AQ_ServerEvent_InitUpdate(AQ_ServerEvent* pJob, CServerEvent* pEvent)
+BOOL AQ_ServerEvent::InitReward(CServerEventReward* pReward, int nKind)
 {
-    InitServerEventJob(pJob);
-    pJob->m_dwServerEventID = pEvent->GetID();
-    pJob->m_dw54 = 0;
-    pJob->m_nEventType = 1;
-    pJob->m_strQuery.clear();
-    return pJob->BuildUpdateQuery(pEvent);
-}
-
-BOOL AQ_ServerEvent_InitReward(AQ_ServerEvent* pJob, CServerEventReward* pReward, int nKind)
-{
-    InitServerEventJob(pJob);
-    pJob->m_dwServerEventID = pReward->GetServerEventID();
-    pJob->m_dw54 = pReward->GetRewardID();
-    pJob->m_dw58 = pReward->GetRemainRewardTime();
-    pJob->m_nEventType = nKind;
-    pJob->m_strQuery.clear();
+    InitServerEventJob(this);
+    m_dwServerEventID = pReward->GetServerEventID();
+    m_dw54 = pReward->GetRewardID();
+    m_dw58 = pReward->GetRemainRewardTime();
+    m_nEventType = nKind;
+    m_strQuery.clear();
     switch (nKind)
     {
     case 2:
-        return pJob->BuildInsertRewardQuery();
+        return BuildInsertRewardQuery();
     case 3:
-        return pJob->BuildDeleteRewardQuery();
+        return BuildDeleteRewardQuery();
     case 4:
-        return pJob->BuildUpdateRewardQuery();
+        return BuildUpdateRewardQuery();
     }
     LogPrintf(0x2000001, "Not supported AQ_ServerEventType[%d]!!! ServerEvent[%d] RewardID[%d]",
-              nKind, pJob->m_dwServerEventID, pJob->m_dw54);
+              nKind, m_dwServerEventID, m_dw54);
     BSAssertFail();
     return FALSE;
 }

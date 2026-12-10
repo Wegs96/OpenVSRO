@@ -40,7 +40,7 @@ public:
     virtual DWORD Init(DWORD dwID, BYTE byKind, DWORD dw10, DWORD dw14);    // 2
     virtual void Slot03() {}                                                // 3 (nullsub_1)
     // CVote::vf04 (0x5E7870; CVoteManager::RemoveVote): every ballot back to its pool
-    // (CVoteResult::FreePtr), then the map is emptied. eax: the map head (ignored).
+    // (CVoteResult::FreePtr), then the map is emptied.
     virtual void ClearResults();                                            // 4
 
     // sub_5E74E0 (vote in edi; Release, FreePtr, CVoteManager::CreateVote): ID, kind, +0x10,
@@ -55,22 +55,20 @@ public:
     // (asserted: an empty old tally, a full new one; at() on both). For a master vote (kind 0)
     // of a known guild (m_dw10) the guild's local members get 0x3908 {4, vote ID, old choice
     // (0xFF for a new ballot), choice, its tally} (a choice outside the tally is asserted).
-    // Otherwise an assert and the ballot goes back to its pool. See BUG(GS-2910).
+    // Otherwise an assert (the ballot stays in the map).
     BOOL OnBallot(DWORD dwCharID, BYTE byChoice);
 
     // sub_5E7580 (vote in eax, CharID pushed; sub_5E7A70): the ballot of the CharID, NULL
     // without one.
     CVoteResult* FindResult(DWORD dwCharID);
-    // sub_5E7920 (vote in esi, CharID pushed; sub_5E82C0): a candidate with a tally of 0. The
-    // caller ignores eax.
+    // sub_5E7920 (vote in esi, CharID pushed; sub_5E82C0): a candidate with a tally of 0.
     void AddCandidate(DWORD dwCharID);
     // sub_5E7950 (vote in eax, stream pushed; CGuild::Serialize): ID, kind (BYTE), m_dw14.
-    // Returns the stream in the binary; the caller ignores it.
     void Serialize(CByteStream* pStream) const;
     // sub_5E7980 (vote in eax, packet in esi; CGuild::WriteToMsg): the same into a packet.
     void WriteInfo(CMsg* pMsg) const;
     // sub_5E79C0 (vote in edi, packet pushed; sub_5E7F00): m_dw14, the candidate count (BYTE)
-    // and per candidate its CharID and its tally. The caller ignores eax.
+    // and per candidate its CharID and its tally.
     void WriteCandidates(CMsg* pMsg) const;
     // 0x5E7C70 (vote in eax, value in ecx): returns the vote.
     CVote* Set14(DWORD dwValue);
@@ -144,8 +142,8 @@ public:
     // sub_5E84E0 (packet in eax, manager pushed; chunk 75): vote ID, value; the vote's m_dw14
     // becomes the value; a master vote (kind 0) of a known guild (m_dw10) then goes to the
     // guild as CGuild::OnVoteNotify kind 5. An unknown vote, another kind or an unknown guild
-    // asserts. eax: the notification's or the assert's result (the caller ignores it).
-    BOOL OnVoteValueChanged(CMsg* pMsg);
+    // asserts.
+    void OnVoteValueChanged(CMsg* pMsg);
 
     // Chunk 86.
     // sub_5E7E20 (ID in eax, pool in ecx; manager, kind, guild ID pushed): a vote from the pool
@@ -168,7 +166,7 @@ public:
     // sub_5E8400 (packet in edi, manager pushed; kind 3): vote ID, result (forward only); for a
     // known master vote of a known guild CGuild::OnVoteNotify kind 3 (result, and with result 1
     // a DWORD read), then RemoveVote. Asserted: an unknown vote (nothing else), another kind
-    // (RemoveVote), an unknown guild (see BUG(GS-2911)).
+    // (RemoveVote), an unknown guild (RemoveVote once).
     void OnVoteFinishedMsg(CMsg* pMsg);
     // sub_5E8140 (packet in eax, manager in ecx; CGame's 0x3908): the kind BYTE: 1
     // OnVoteCreatedMsg, 2 OnBallotMsg, 3 OnVoteFinishedMsg, 5 OnVoteValueChanged; another kind

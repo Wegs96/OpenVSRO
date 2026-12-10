@@ -9,7 +9,7 @@
 #include "BSLib/BSDebug.h"
 #include "ServerCommon/RefDataObj.h"               // RefObjCommon
 #include "ServerCommon/ReferenceData.h"            // CReferenceData::FindRefObj
-#include "SR_GameServer/GameExtern.h"              // GameReferenceData_FindObj
+#include "SR_GameServer/GameExtern.h"              // CReferenceData::FindObj
 #include "SR_GameServer/GameServerExtern.h"        // Util_StrCmpNoCase, GetSingleton_CGameReferenceData
 #include "SR_GameServer/GObj.h"
 #include "SR_GameServer/QuestGameServer.h"
@@ -37,13 +37,12 @@ inline int ShowEU1Menu(IGObj* pPlayer, DWORD dwQuestID, const char* pszText,
 }
 
 // The country of the player's reference object (the hash lookup the binary inlines in vf22, the
-// call RefData_HashFindAt108 in vf70). BUG(GS-3710): as CQTUTORIAL2_CH_1, the row is not
-// checked for NULL (vf22 reads NULL + 0x88).
+// call RefData_HashFindAt108 in vf70). A missing row counts as another country (0xFF).
 inline BYTE EU1PlayerCountry(IGObj* pPlayer)
 {
-    CReferenceData* pRefData = reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData());
+    CReferenceData* pRefData = GetSingleton_CGameReferenceData();
     const RefObjCommon* pRef = pRefData->FindRefObj((int)pPlayer->GetRefObjID());
-    return pRef->Country;
+    return pRef ? pRef->Country : 0xFF;
 }
 
 // The quest mark of one of the first NPCs (status 4): 1, or 4 below the party level.
@@ -242,8 +241,7 @@ int CBasicQuest::CanStartTutorial2(IGObj* pPlayer, IGObj* pNPC, int bTimerFree, 
         return 0;
     if (pFlags->m_dwFlags & 0x100)
     {
-        const RefObjCommon* pRef = (const RefObjCommon*)GameReferenceData_FindObj(
-            GetSingleton_CGameReferenceData(), pPlayer->GetRefObjID());
+        const RefObjCommon* pRef = (const RefObjCommon*)GetSingleton_CGameReferenceData()->FindObj(pPlayer->GetRefObjID());
         if (!pRef)
             BSAssertFail();
         BYTE byCountry = m_pCondition->m_byCountry;
@@ -475,9 +473,8 @@ int CQTUTORIAL2_EU_1::OnEvent01(IGObj* pNPC, int nEvent, int nKind, IGObj* pPlay
             }
             else
             {
-                // BUG(GS-2464): the code name is formatted with %d (as GS-2463).
                 g_pEventGameServer->Log(0x2000000,
-                                        "fail pay quest. because don`t have QuestData : %d[%d] - >%s",
+                                        "fail pay quest. because don`t have QuestData : %s[%d] - >%s",
                                         m_strCodeName.c_str(), m_dwID, pPlayer->GetCharName());
             }
         }

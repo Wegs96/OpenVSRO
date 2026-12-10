@@ -4,7 +4,7 @@
 #include <windows.h>
 
 #include "BSLib/ChunkAllocator.h"
-#include "SR_GameServer/TJ_PenaltyKeeper.h"
+#include "SR_GameServer/TimedJob.h"
 
 class CCompositeItemWork;
 
@@ -44,13 +44,13 @@ public:
     // 123 of the record goes to the manager (slot 5) and the job ends; 0.
     virtual int Update(float fElapsed);                                     // 8
     // CTJ_CompositeItemKeeper::vf09 (0x654EB0): the work is reset (slot 3) and deleted, then
-    // CTimedJob's slot 9 (a tail jump; eax is its result).
-    virtual int Slot09();                                                   // 9
+    // CTimedJob's slot 9 (a tail jump).
+    virtual void Clear();                                                   // 9
     // CTJ_CompositeItemKeeper::vf10 (0x654C00): slot 9, then back to g_TJCompositeItemKeeperPool.
     virtual void __stdcall ReturnToPool();                                  // 10
-    // CTJ_CompositeItemKeeper::vf12 (0x654DB0): the work (asserted) starts (slot 1). The binary
-    // returns time(0) < TimeToKeep; the only caller ignores it.
-    virtual void Start();                                                   // 12
+    // CTJ_CompositeItemKeeper::vf12 (0x654DB0): the work (asserted) starts (slot 1). TRUE
+    // while time(0) < TimeToKeep.
+    virtual BOOL Start();                                                   // 12
     // CTJ_CompositeItemKeeper::vf15 (0x654C40): a new work of the kind (operator new); an
     // unknown kind asserts. NULL then or when new fails.
     virtual CCompositeItemWork* CreateWork(DWORD dwKind);                   // 15

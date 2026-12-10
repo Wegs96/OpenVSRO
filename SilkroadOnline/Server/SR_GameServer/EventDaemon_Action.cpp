@@ -27,7 +27,7 @@
 #include "SR_GameServer/Game.h"                 // CGame::RemoveObject
 #include "SR_GameServer/GEventDaemon.h"
 #include "SR_GameServer/GItem.h"                // CGItem::DropToGround
-#include "SR_GameServer/GItemMonsterCapsule.h"  // GameReferenceData_FindSkillByCodeName
+#include "SR_GameServer/GItemMonsterCapsule.h"  // CReferenceData::FindSkillByCodeName
 #include "SR_GameServer/GObjChar.h"             // DBTable_ReleaseRecord
 #include "SR_GameServer/GObjMob.h"
 #include "SR_GameServer/ZoeZoeRnd.h"            // CGCharSkillBlock::UseSkill
@@ -64,7 +64,6 @@ CEDA_MessageShower* CEDA_MessageShower::New()
 }
 
 // CEDA_MessageShower::vf04 (chunk 80): unlike PoolObject_Release no reset before the pool.
-// eax: the Free result or the assert's; no caller reads it.
 void CEDA_MessageShower::Release()
 {
     if (!m_bInUse)
@@ -130,7 +129,7 @@ const RefObjCommon* CEDA_ObjSpawner::DecideMonsterToSpawn(int nTick)
         }
         if (!dwRefObjID)
             return NULL;
-        return reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData())
+        return GetSingleton_CGameReferenceData()
             ->FindRefObj((int)dwRefObjID);
     }
 
@@ -163,8 +162,7 @@ const RefObjCommon* CEDA_ObjSpawner::DecideMonsterToSpawn(int nTick)
         BSAssertFail();
         return NULL;
     }
-    const RefObjCommon* pRef = reinterpret_cast<CReferenceData*>(
-        GetSingleton_CGameReferenceData())->PickMonsterByLevel(nLevel);
+    const RefObjCommon* pRef = GetSingleton_CGameReferenceData()->PickMonsterByLevel(nLevel);
     if (!pRef)
     {
         LogPrintf(0x2000000,
@@ -278,8 +276,7 @@ void CEDA_ObjSpawner::CastPandoraSkill()
     const RefSkill* pSkill;
     {
         std::string strCodeName("MSKILL_EVENT_PANDORA_ATTACK01", 0x1D);
-        pSkill = GameReferenceData_FindSkillByCodeName(GetSingleton_CGameReferenceData(),
-                                                       strCodeName);
+        pSkill = GetSingleton_CGameReferenceData()->FindSkillByCodeName(strCodeName);
     }
     if (!pSkill)
         return;
@@ -291,7 +288,7 @@ void CEDA_ObjSpawner::CastPandoraSkill()
     }
     CGObjMob* pBox = (CGObjMob*)pSpawn->m_dw278;
     if (pBox)
-        pBox->m_SkillBlock.UseSkill(reinterpret_cast<const CSkillData*>(pSkill), 0, 0);
+        pBox->m_SkillBlock.UseSkill(pSkill, 0, 0);
 }
 
 // sub_60F070
@@ -463,15 +460,14 @@ int CEDA_ObjSpawner::SpawnItem(const ED_POS* pPos, const RefObjCommon* pRef, WOR
 
 // CEDA_MessageShower::vf03 (0x60EC90): the text (dwTick - 1) % count (signed) of the
 // description goes to every player as 0x300C {0x0C0B, text}. Without texts: asserted, nothing.
-// The binary returns the release's eax.
-int CEDA_MessageShower::vf03(DWORD dwTick, DWORD dwTickCount)
+void CEDA_MessageShower::OnTick(DWORD dwTick, DWORD dwTickCount)
 {
     EDA_ShowMsg* pShow = (EDA_ShowMsg*)m_dwParam2;
     int nCount = (int)pShow->m_vecText.size();
     if (nCount <= 0)
     {
         BSAssertFail();
-        return 0;
+        return;
     }
     int nIndex = ((int)dwTick - 1) % nCount;
     const std::string& strText = pShow->m_vecText.at(nIndex);
@@ -482,14 +478,12 @@ int CEDA_MessageShower::vf03(DWORD dwTick, DWORD dwTickCount)
     *pMsg << strText.c_str();                                            // CMsg::WriteString
     if (!g_pGameWorldMgr)
         BSAssertFail();
-    g_pGameWorldMgr->Broadcast(pMsg);
-    // BUG(GS-2210): the broadcast released the packet already (0x60ED70).
-    return g_pBSNet->ReleaseMsg(pMsg);
+    g_pGameWorldMgr->Broadcast(pMsg);                                    // releases the packet
 }
 
 // CEDA_ObjSpawner::vf03 (0x60EDD0): by the kind of the spawn description; another kind is
-// asserted. The binary returns the callee's / the assert's eax (no caller reads it).
-int CEDA_ObjSpawner::vf03(DWORD dwTick, DWORD dwTickCount)
+// asserted.
+void CEDA_ObjSpawner::OnTick(DWORD dwTick, DWORD dwTickCount)
 {
     switch (GetSpawnData()->m_byKind)
     {
@@ -503,10 +497,9 @@ int CEDA_ObjSpawner::vf03(DWORD dwTick, DWORD dwTickCount)
         BSAssertFail();
         break;
     }
-    return 0;
 }
 
-// sub_60F710 (__stdcall action; vf03 kind 1). The count m_by19 is clamped to 1 .. 100 in the
+// sub_60F710 (__stdcall action; OnTick kind 1). The count m_by19 is clamped to 1 .. 100 in the
 // description first; an equipment item (TypeID item 3-1 with TID2 1) gets m_by280 as its plus
 // (clamped to 1 .. 8, stored back) and the flags m_by284, another item the stack m_w282
 // (clamped to 1 .. MaxStack, stored back; a MaxStack of 0 logs the CLAMP line 536 and takes 1).
@@ -578,7 +571,6 @@ void CEDA_ObjSpawner::SpawnItems()
 // position in the daemon's world. Flag 1 rolls the variance (CInstanceItem::InitVariance), flag
 // 2 adds MATTR_NOT_REPARABLE (level 1, its random value) as the only magic parameter. 1, or 0
 // on failure (the record released, or the item removed when it does not drop).
-// BUG(GS-3353): without MATTR_NOT_REPARABLE or its level 1 the new record is not released.
 int CEDA_ObjSpawner::SpawnEquipItem(const ED_POS* pPos, const RefObjCommon* pRef, BYTE byPlus,
                                     BYTE byFlags)
 {
@@ -607,10 +599,16 @@ int CEDA_ObjSpawner::SpawnEquipItem(const ED_POS* pPos, const RefObjCommon* pRef
         RefMagicOptTables& magicOpt = ((CReferenceData*)g_pGameReferenceData)->m_MagicOpt;
         RefMagicOptGroupByName* pGroup = magicOpt.FindMagicOptByCodeName(strName);
         if (!pGroup)
+        {
+            g_pShardDB->GetTable(4)->FreeRecord(pRecord);
             return 0;
+        }
         RefMagicOptLevel* pLevel = MagOptEachLevel_FindByID(pGroup, 1);    // sub_492730
         if (!pLevel)
+        {
+            g_pShardDB->GetTable(4)->FreeRecord(pRecord);
             return 0;
+        }
         DWORD dwValue = pLevel->pDesc->Random();
         __int64 nParam = (__int64)(((unsigned __int64)dwValue << 32) | pLevel->ID);
         DBRecord_SetColumn(pRecord, info, pRecord->MagParam[0], nParam, 5);

@@ -29,7 +29,6 @@
 #include "SR_GameServer/GObjChar.h"
 #include "SR_GameServer/GObjCOS.h"
 #include "SR_GameServer/GPackageItem.h"          // CGShop
-#include "SR_GameServer/TJ_CompositeItemKeeperForPet.h"          // CParty::RotateMembers
 #include "SR_GameServer/GObjExtern.h"           // CGObjChar::Sub5237A0
 #include "SR_GameServer/GObjNPCNPC.h"
 #include "SR_GameServer/GObjPC.h"
@@ -49,7 +48,7 @@
 #include "ServerCommon/ByteStream.h"
 #include "SR_GameServer/AsyncQuery_Trijob.h"
 #include "SR_GameServer/Game.h"
-#include "SR_GameServer/GObj.h"              // TrijobBlock_GetType
+#include "SR_GameServer/GObj.h"
 #include "SR_GameServer/SiegeFortressMgr.h"
 #include "NavMesh_new/RegionID.h"
 #include "SR_GameServer/ShopAppFactory.h"       // CShopAppFactory
@@ -68,10 +67,6 @@
 
 // The shop applications of the game server are CGShop objects (CGShopAppGroup::CreateShopApp;
 // GPackageItem.h: CheckAccess sub_617A30, BuyItem sub_618FE0, SellItem sub_6194E0).
-inline CGShop* ShopApp_AsGShop(CShopApp* pShopApp)
-{
-    return static_cast<CGShop*>(pShopApp);
-}
 
 namespace
 {
@@ -254,7 +249,7 @@ CShopApp* CShopAppFactory::FindShopApp(WORD wGroupID, BYTE byIndex)
 BYTE CGObjChar::Sub5237A0(int nValue)
 {
     if (nValue)
-        return Trade_GetScaleLevel((CGObjPC*)this);
+        return ((CGObjPC*)this)->GetTradeScaleLevel();
     return 0;
 }
 
@@ -1107,7 +1102,7 @@ WORD CGObjPC::StorageOp_MoveItem(STORAGE_UPDATE* pUpdate)
         if (!pCOS)
             return 5;
         pUpdate->m_pPC2 = (CGObjPC*)pCOS;
-        return InventoryOp_MoveItem(pUpdate, &pCOS->m_Inventory);
+        return pCOS->m_Inventory.MoveItemInside(pUpdate);
     }
     BYTE bySrc = pUpdate->m_bySrcSlot;
     if (bySrc < SLOT_FIRST_INVENTORY)
@@ -1131,7 +1126,7 @@ WORD CGObjPC::StorageOp_MoveItem(STORAGE_UPDATE* pUpdate)
             return AttachJobEquipItem(pUpdate);
         return AttachEquipItem(pUpdate);
     }
-    return InventoryOp_MoveItem(pUpdate, &m_Inventory);
+    return m_Inventory.MoveItemInside(pUpdate);
 }
 
 // Operations 0x1A (from the silk pet of the update's ID) and 0x1B (to it): the move is an item
@@ -1236,7 +1231,7 @@ WORD CGObjPC::StorageOp_ChestMoveItem(STORAGE_UPDATE* pUpdate)
     WORD wResult = CheckStorageNPC(this, pUpdate, INTERACTION_CHEST);
     if (wResult != 1)
         return wResult;
-    wResult = InventoryOp_MoveItem(pUpdate, &m_Chest);
+    wResult = m_Chest.MoveItemInside(pUpdate);
     if (wResult == 1)
         pUpdate->m_adwParam[0] = 0;
     return wResult;
@@ -1364,7 +1359,7 @@ WORD CGObjPC::StorageOp_GuildChestMoveItem(STORAGE_UPDATE* pUpdate)
     WORD wResult = CheckStorageNPC(this, pUpdate, INTERACTION_GUILD_CHEST);
     if (wResult != 1)
         return wResult;
-    wResult = InventoryOp_MoveItem(pUpdate, &m_GuildChest);
+    wResult = m_GuildChest.MoveItemInside(pUpdate);
     if (wResult == 1)
         pUpdate->m_adwParam[0] = 0;
     return wResult;
@@ -1436,7 +1431,7 @@ WORD CGObjPC::StorageOp_PickItem(STORAGE_UPDATE* pUpdate)
                   pItem->GetCodeName(), nStock, pszCreater);
         pItem->SetID64(0);
     }
-    wResult = InventoryOp_PickItem(pItem, pReceiver, pUpdate);
+    wResult = pReceiver->PickItemIntoInventory(pItem, pUpdate);
     if (wResult != 1)
     {
         // A party member who has no room is told; the picker gets 0x18DA.
@@ -1491,7 +1486,7 @@ WORD CGObjPC::StorageOp_DropItem(STORAGE_UPDATE* pUpdate)
     {
         if (pUpdate->m_bySrcSlot < SLOT_FIRST_INVENTORY)
             return 0x186D;
-        return InventoryOp_DropItem(this, pUpdate);
+        return DropInventoryItem(pUpdate);
     }
     if (pUpdate->m_byOperation == 0x17)
     {
@@ -1503,7 +1498,7 @@ WORD CGObjPC::StorageOp_DropItem(STORAGE_UPDATE* pUpdate)
             return 0x1806;
         }
         pUpdate->m_byOperation = 7;
-        return InventoryOp_DropItem(this, pUpdate);
+        return DropInventoryItem(pUpdate);
     }
     CGObjCOS* pCart = m_COSManager.GetCart();
     if (!pCart)
@@ -1512,7 +1507,7 @@ WORD CGObjPC::StorageOp_DropItem(STORAGE_UPDATE* pUpdate)
     pUpdate->m_dw30 = pCart->m_dwGameID;
     BYTE byTraderState = Sub5237A0(1);
     // The cart drops its item through the player's drop code.
-    WORD wResult = InventoryOp_DropItem((CGObjPC*)pCart, pUpdate);
+    WORD wResult = ((CGObjPC*)pCart)->DropInventoryItem(pUpdate);
     if (wResult == 1)
         UpdateTraderState(1, byTraderState);
     return wResult;
@@ -1532,9 +1527,10 @@ WORD CGObjPC::StorageOp_BuySilkmallItem(STORAGE_UPDATE* pUpdate)
                   pUpdate->m_w12, pUpdate->m_by14);
         return 2;
     }
-    WORD wResult = ShopApp_AsGShop(pShopApp)->CheckAccess(this);
+    CGShop* pShop = static_cast<CGShop*>(pShopApp);
+    WORD wResult = pShop->CheckAccess(this);
     if (wResult == 1)
-        return ShopApp_AsGShop(pShopApp)->BuyItem(this, &m_Inventory, 13, pUpdate);
+        return pShop->BuyItem(this, &m_Inventory, 13, pUpdate);
     return wResult;
 }
 
@@ -1581,9 +1577,10 @@ WORD CGObjPC::StorageOp_BuyItem(STORAGE_UPDATE* pUpdate)
     CShopApp* pShopApp = pShopNPC->m_pShop->GetShopApp(pUpdate->m_by14);
     if (!pShopApp)
         return 5;
-    wResult = ShopApp_AsGShop(pShopApp)->CheckAccess(this);
+    CGShop* pShop = static_cast<CGShop*>(pShopApp);
+    wResult = pShop->CheckAccess(this);
     if (wResult == 1)
-        return ShopApp_AsGShop(pShopApp)->BuyItem(this, pStorage, nFirst, pUpdate);
+        return pShop->BuyItem(this, pStorage, nFirst, pUpdate);
     return wResult;
 }
 
@@ -1626,7 +1623,7 @@ WORD CGObjPC::StorageOp_SellItem(STORAGE_UPDATE* pUpdate)
     CShopApp* pShopApp = ((CGObjNPCNPC*)pNPC)->m_pShop->GetShopApp(pUpdate->m_by14);
     if (!pShopApp)
         return 5;
-    return ShopApp_AsGShop(pShopApp)->SellItem(pStorage, this, pUpdate);
+    return static_cast<CGShop*>(pShopApp)->SellItem(pStorage, this, pUpdate);
 }
 
 // Operation 4: an inventory item into the trade (its index into +4).
@@ -1805,7 +1802,7 @@ WORD CGObjPC::StorageOp_PushToLinkedStorage(STORAGE_UPDATE* pUpdate)
             if (byDst >= SLOT_FIRST_INVENTORY && byDst < SLOT_END_INVENTORY)
             {
                 pUpdate->m_byOperation = 0;
-                return InventoryOp_MoveItem(pUpdate, pInventory);
+                return pInventory->MoveItemInside(pUpdate);
             }
         }
         BSAssertFail();

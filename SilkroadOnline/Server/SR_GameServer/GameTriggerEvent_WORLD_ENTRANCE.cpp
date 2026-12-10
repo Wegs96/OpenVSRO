@@ -127,7 +127,7 @@ int CGameTriggerEventComposite::ResetEvents()
     return 1;
 }
 
-// CGameTriggerEventComposite::vf04 (0x699D90, chunk 95). eax: ReleaseEvents' leftover.
+// CGameTriggerEventComposite::vf04 (0x699D90, chunk 95).
 void CGameTriggerEventComposite::Release()
 {
     ReleaseEvents();
@@ -155,8 +155,7 @@ int CGameTriggerEvent::Init(const RefTriggerEvent* pRef, CGameTrigger* pTrigger)
 {
     if (!pRef || !pTrigger)
         return 0;
-    const RefTriggerCommon* pCommon = reinterpret_cast<CReferenceData*>(
-        GetSingleton_CGameReferenceData())->FindTriggerCommon(pRef->Value);
+    const RefTriggerCommon* pCommon = GetSingleton_CGameReferenceData()->FindTriggerCommon(pRef->Value);
     if (!CGameTriggerCommon::SetFromRef(pCommon))
         return 0;
     m_pTrigger = pTrigger;
@@ -172,8 +171,7 @@ CGameTriggerEvent* CGameTriggerEvent::Create(const RefTriggerEvent* pRef, CGameT
         BSAssertFail();
         return NULL;
     }
-    const RefTriggerCommon* pCommon = reinterpret_cast<CReferenceData*>(
-        GetSingleton_CGameReferenceData())->FindTriggerCommon(pRef->Value);
+    const RefTriggerCommon* pCommon = GetSingleton_CGameReferenceData()->FindTriggerCommon(pRef->Value);
     CGameTriggerEvent* pEvent = NULL;
     BOOL bKnown = FALSE;
     if (pCommon && (BYTE)pCommon->TID1 == 1)
@@ -199,8 +197,13 @@ CGameTriggerEvent* CGameTriggerEvent::Create(const RefTriggerEvent* pRef, CGameT
         BSAssertFail();
         return NULL;
     }
-    if (!pEvent || pEvent->Init(pRef, pTrigger) != 1)
+    if (!pEvent)
         return NULL;
+    if (pEvent->Init(pRef, pTrigger) != 1)
+    {
+        pEvent->Release();                      // a failed set-up goes back to its pool
+        return NULL;
+    }
     return pEvent;
 }
 

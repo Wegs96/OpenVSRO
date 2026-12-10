@@ -13,20 +13,19 @@
 #include "ServerFramework/ServerDataExtern.h"   // LogPrintf
 #include "ServerCommon/ByteStream.h"
 #include "SR_GameServer/GameWorld.h"
-#include "SR_GameServer/GObjExtern.h"          // GameReferenceData_GetLevelData
+#include "SR_GameServer/GObjExtern.h"          // CReferenceData::GetLevelData
 #include "SR_GameServer/Transaction.h"
 #include "SR_GameServer/Game.h"                // CGame::m_mapPCByJID
 #include "SR_GameServer/MapFind.h"             // MapFindValue
 #include "SR_GameServer/GItemEquip.h"          // CGObjPC::IsInFreeBattleTeam
 #include "SR_GameServer/GObj.h"
 #include "SR_GameServer/GObjCOS.h"            // CGObjCOS::m_pOwner
-#include "SR_GameServer/GObjChar.h"           // GObjPC_GetRide
 #include "SR_GameServer/GObjPC.h"             // m_COSManager
 #include "SR_GameServer/Region.h"              // CRegion
 #include "SR_GameServer/MainProcess.h"         // GetSingleton_CMainProcess
 #include <vector>
 #include "SR_GameServer/BattleArenaInfoFlag.h"     // CBattleArenaManager, OnDead_Monster
-#include "SR_GameServer/EventHandlers.h"           // GameReferenceData_FindAA4ByName
+#include "SR_GameServer/EventHandlers.h"           // CReferenceData::FindAA4ByName
 #include "SR_GameServer/GameExtern.h"              // GetSingleton_CBattleArenaManager
 
 namespace
@@ -314,25 +313,24 @@ void CBattleArenaInfoPoint::Initialize()
         LogPrintf(0x2000000, "Invalid RefGameWorld in Battle Arena %d!!", *pwWorld);
         BSAssertFail();
     }
-    GameReferenceData_GetParamFloat("BATTLE_ARENA_REWARD_WIN", GetSingleton_CGameReferenceData(),
-                                    pRefWorld + 0x34, &m_afRate[0]);
-    GameReferenceData_GetParamFloat("BATTLE_ARENA_REWARD_LOSE", GetSingleton_CGameReferenceData(),
-                                    pRefWorld + 0x34, &m_afRate[1]);
-    GameReferenceData_GetParamFloat("BATTLE_ARENA_REWARD_DRAW", GetSingleton_CGameReferenceData(),
-                                    pRefWorld + 0x34, &m_afRate[2]);
+    GetSingleton_CGameReferenceData()->GetParamFloat("BATTLE_ARENA_REWARD_WIN", pRefWorld + 0x34,
+                                                     &m_afRate[0]);
+    GetSingleton_CGameReferenceData()->GetParamFloat("BATTLE_ARENA_REWARD_LOSE", pRefWorld + 0x34,
+                                                     &m_afRate[1]);
+    GetSingleton_CGameReferenceData()->GetParamFloat("BATTLE_ARENA_REWARD_DRAW", pRefWorld + 0x34,
+                                                     &m_afRate[2]);
     int nDropRate = 0;
-    GameReferenceData_GetParamInt("BATTLE_ARENA_TICKET_DROP_RATE",
-                                  GetSingleton_CGameReferenceData(), pRefWorld + 0x34, &nDropRate);
+    GetSingleton_CGameReferenceData()->GetParamInt("BATTLE_ARENA_TICKET_DROP_RATE",
+                                                   pRefWorld + 0x34, &nDropRate);
     m_byTicketDropRate = (BYTE)nDropRate;
     const std::string& strWorld = *(const std::string*)(pRefWorld + 4);
     const std::vector<SBattleArenaNPCData>* pNPCs =
-        (const std::vector<SBattleArenaNPCData>*)GameReferenceData_FindAA4ByName(
-            GetSingleton_CGameReferenceData(), strWorld);
+        (const std::vector<SBattleArenaNPCData>*)GetSingleton_CGameReferenceData()->FindAA4ByName(strWorld);
     if (!pNPCs)
     {
         LogPrintf(0x2000000, "No NPC Data in Battle Arena %s!!", strWorld.c_str());
-        // BUG(GS-3393): the missing vector is read below (NULL dereference).
         BSAssertFail();
+        return;
     }
     std::vector<SBattleArenaNPCData>::const_iterator itEnd = pNPCs->end();
     for (std::vector<SBattleArenaNPCData>::const_iterator it = pNPCs->begin(); it != itEnd; ++it)
@@ -343,11 +341,11 @@ void CBattleArenaInfoPoint::Initialize()
 }
 
 // CBattleArenaInfoPoint::vf04. The respawn list is walked with checked iterators.
-int CBattleArenaInfoPoint::Update()
+void CBattleArenaInfoPoint::Update()
 {
     GetSingleton_CBattleArenaManager();
     if (!BattleArena_HasGameWorld(m_w2C))
-        return 0;
+        return;
     CBattleArenaInfo::Update();
     DWORD dwNow = GetTickCount();
     if (m_bScorePending && dwNow - m_dwLastScoreTick > BATTLE_ARENA_SCORE_INTERVAL)
@@ -367,5 +365,4 @@ int CBattleArenaInfoPoint::Update()
         SpawnMonsters(1, it->pData);
         it = m_listRespawn.erase(it);
     }
-    return 0;
 }

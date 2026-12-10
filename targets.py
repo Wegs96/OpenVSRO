@@ -308,8 +308,9 @@ def describe(b, o):
     # compiled with SHARD_DEFS and linked with SHARD_LIBS. GUI exe like the original. No
     # NTService /INCLUDE: with /OPT:REF the original drops the service code (ADVAPI32: only its 4
     # registry imports; with the /INCLUDE 12 service imports more). wininet.lib for CSimpleFTP
-    # (crest uploader) and CCgiCallForMuiltiFarmMgr.
-    cc = b.compiler(CFLAGS + SHARD_DEFS + ['/ISilkroadOnline\\Server'], OBJ, {
+    # (crest uploader) and CCgiCallForMuiltiFarmMgr. SR_SHARDMANAGER selects the shard manager's
+    # members of the shared ServerCommon headers (the game server's are under SR_GAMESERVER).
+    cc = b.compiler(CFLAGS + SHARD_DEFS + ['/DSR_SHARDMANAGER', '/ISilkroadOnline\\Server'], OBJ, {
         'SilkroadOnline\\Server\\ServerCommon': 'ServerCommon',
         'SilkroadOnline\\Server\\SR_ShardManager': 'SR_ShardManager'})
     shard = {name: cc(lst) for name, lst in SHARD_PARTS}
@@ -1065,6 +1066,8 @@ GS = files(r"""
     SilkroadOnline\Server\SR_GameServer\GObjEventHandler.cpp
     SilkroadOnline\Server\SR_GameServer\GObjPC_QuestManager.cpp
     SilkroadOnline\Server\SR_GameServer\QuestGameServer.cpp
+    SilkroadOnline\Server\SR_GameServer\sSpot.cpp
+    SilkroadOnline\Server\SR_GameServer\GObjPC_SpotManager.cpp
     SilkroadOnline\Server\SR_GameServer\QuestManager.cpp
     SilkroadOnline\Server\SR_GameServer\GameServer_2.cpp
     SilkroadOnline\Server\SR_GameServer\skill\SkillGlobal.cpp
@@ -1083,6 +1086,7 @@ GS = files(r"""
     SilkroadOnline\Server\SR_GameServer\Vote.cpp
     SilkroadOnline\Server\SR_GameServer\GameWorld.cpp
     SilkroadOnline\Server\SR_GameServer\EventArg.cpp
+    SilkroadOnline\Server\SR_GameServer\GameWorldLayer.cpp
     SilkroadOnline\Server\SR_GameServer\GameWorld_Siege.cpp
     SilkroadOnline\Server\SR_GameServer\BoxOffice.cpp
     SilkroadOnline\Server\SR_GameServer\DataDrivenWorldContextController.cpp
@@ -1108,15 +1112,29 @@ GS = files(r"""
     SilkroadOnline\Server\SR_GameServer\TriggeredActor.cpp
     SilkroadOnline\Server\SR_GameServer\RocTopManager.cpp
     SilkroadOnline\Server\SR_GameServer\CoolTime.cpp
+    SilkroadOnline\Server\SR_GameServer\TJ_SkillKeeper.cpp
     SilkroadOnline\Server\SR_GameServer\TJ_PenaltyKeeper.cpp
+    SilkroadOnline\Server\SR_GameServer\TimedJob.cpp
+    SilkroadOnline\Server\SR_GameServer\TJ_SpecialTradeKeeper.cpp
+    SilkroadOnline\Server\SR_GameServer\TJ_NoneSkillExpDateJob.cpp
     SilkroadOnline\Server\SR_GameServer\TJ_PremiumKeeper.cpp
     SilkroadOnline\Server\SR_GameServer\TJ_CoolTimeKeeper.cpp
+    SilkroadOnline\Server\SR_GameServer\CompositeItemWork.cpp
+    SilkroadOnline\Server\SR_GameServer\UsedObjectLimit.cpp
     SilkroadOnline\Server\SR_GameServer\UsedItemLimit.cpp
+    SilkroadOnline\Server\SR_GameServer\UsedQuestLimit.cpp
+    SilkroadOnline\Server\SR_GameServer\BuffItem.cpp
     SilkroadOnline\Server\SR_GameServer\BuffCharacterStatus.cpp
     SilkroadOnline\Server\SR_GameServer\TJ_CompositeItemKeeper.cpp
     SilkroadOnline\Server\SR_GameServer\TJ_CharParamKeeper.cpp
+    SilkroadOnline\Server\SR_GameServer\TJ_EnterWorldGroupKeeper.cpp
+    SilkroadOnline\Server\SR_GameServer\TJ_OpenMarketTicketKeeper.cpp
+    SilkroadOnline\Server\SR_GameServer\TimedJobManager.cpp
+    SilkroadOnline\Server\SR_GameServer\TimedJobManagerForPC.cpp
     SilkroadOnline\Server\SR_GameServer\TJ_SkillKeeperForPet.cpp
     SilkroadOnline\Server\SR_GameServer\TJ_CompositeItemKeeperForPet.cpp
+    SilkroadOnline\Server\SR_GameServer\TimedJobManagerForPet.cpp
+    SilkroadOnline\Server\SR_GameServer\BuffCharacterStatusForPet.cpp
     SilkroadOnline\Server\SR_GameServer\BattleArenaInfo.cpp
     SilkroadOnline\Server\SR_GameServer\BattleArenaInfoOccupy.cpp
     SilkroadOnline\Server\SR_GameServer\BattleArenaInfoPoint.cpp

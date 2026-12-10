@@ -40,7 +40,7 @@ public:
     virtual ~CSiegeFortressMgr();                                           // 0 (0x62E430 / 0x62E380)
     // vf01 (0x62E960): loads the fortresses (sub_62E680), then sub_631D10; FALSE on failure.
     virtual BOOL Initialize();                                              // 1
-    // vf02 (0x62EAB0): ClearQuests, then DeleteFortresses. eax: the latter's leftover (unused).
+    // vf02 (0x62EAB0): ClearQuests, then DeleteFortresses.
     virtual void Clear();                                                   // 2
 
     // Chunk 109.
@@ -74,7 +74,8 @@ public:
 
     // sub_62E680 (__stdcall manager; slot 1): the fortresses of the _SiegeFortress records
     // (instance table 0x25), then LoadFortressData. FALSE (logged) without the table, when the
-    // select fails or a fortress refuses its record (BUG(GS-2315)).
+    // select fails or a fortress refuses its record (the fortress and the rest of the records are
+    // freed).
     BOOL LoadFortresses();
     // sub_62EAD0 (manager in eax): slot 2 (Load) of every fortress; FALSE (asserted) for a
     // NULL fortress or a failed Load.
@@ -101,8 +102,7 @@ public:
     BOOL IsTaxPeriod();
     // sub_62EBE0 (manager in ecx, stream in eax, guild ID pushed; sub_4E04D0): BYTE 0, the
     // count of the fortresses, every fortress (CSiegeFortress::WriteGuildInfo), the period
-    // flags (1 siege, 2 request, 4 tax) and the collected DWORD. eax: the stream's write
-    // position before the DWORD; the caller ignores it.
+    // flags (1 siege, 2 request, 4 tax) and the collected DWORD.
     void WriteGuildInfo(CMsgStream* pStream, DWORD dwGuildID);
     // sub_62ED60 (manager in eax, spot ID pushed; CGObjChar::UseTeleport): 1 when a fortress
     // has a structure on the spot, else 0.
@@ -119,7 +119,7 @@ public:
     void OnServerClosed();
     // sub_631FE0 (ID in eax, BYTE in bl, manager pushed; the 0x3542 notice): the record's
     // IntroductionModificationPermission of the fortress. Asserted without the fortress or its
-    // record. eax: the record (or the assert's); the caller ignores it.
+    // record.
     void SetIntroductionPermission(DWORD dwID, BYTE byValue);
     // sub_631FB0 (ID in eax, manager and text pushed; the 0x3542 notice): the fortress's
     // SetIntroduction, asserted without the fortress.
@@ -134,14 +134,13 @@ public:
     // record's CreatedDungeonCount goes up by one, the key is kept (+0xC0) and the log 12 (the
     // CharID of the dungeon's player +0xD0, 0 when offline) written; then 0x385F {21} to the
     // owner guild's alliance, or to the guild's local members without one. Asserted without
-    // the fortress; asserted and logged without the guild. eax: the low byte of the last
-    // call's result; the caller ignores it.
+    // the fortress; asserted and logged without the guild.
     void OnDungeonCreated(DWORD dwFortressID, const DWORD* pdwWorldKey);
     // sub_630E50 (manager in eax, fortress ID in ecx; CGameWorldMgr for the worlds of the kind
     // 8): the open dungeon of the fortress is closed: the flag +0xFC is cleared; on this server
     // QUERY_SIEGE_7 is posted, +0xFD cleared and the log 13 written; then 0x385F {22} to the
     // owner guild's alliance, or to the guild's local members without one. Asserted and logged
-    // without the guild. eax: the low byte of the last call's result; the callers ignore it.
+    // without the guild.
     void CloseDungeon(DWORD dwFortressID);
 
     // The jobs of the NPC request 0x705E (the kind in the comment; GObjPC_Siege.cpp). They are

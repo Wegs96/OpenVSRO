@@ -47,8 +47,7 @@ public:
     // CGameTriggerCondition::dtor (0x67D580): Clear (directly), the map, the string, the base.
     virtual ~CGameTriggerCondition();                                       // 0
     // CGameTriggerCondition::vf01 (0x67D620): the base's Clear, the sequence, the results, the
-    // group name, the map nodes (BUG(GS-2314): the parameters are not deleted) and the
-    // trigger.
+    // group name, the parameters (deleted) with the map nodes and the trigger.
     virtual void Clear();                                                   // 1
     // Slot 3: the test of the condition for the event of the type (its three bytes TID1 ..
     // TID3) and its argument: m_dwOnTrue or m_dwOnFalse.
@@ -110,7 +109,7 @@ public:
     virtual void Release();                                                 // 4
 
     // sub_691DB0 (composite in eax): every condition goes back to its pool (slot 4), then the
-    // list is emptied. eax: a leftover (void here).
+    // list is emptied.
     void ReleaseConditions();                                               // 0x691DB0
     // sub_691D90 (composite in eax; the ctor): ReleaseConditions when the list is not empty. 1.
     int ClearConditions();                                                  // 0x691D90
@@ -187,9 +186,9 @@ public:
     virtual DWORD Test(const DWORD* pdwType, CGameEventArg* pArg);          // 3
     // CGameTriggerCondition_MONSTER_KILL::vf04 (0x691A90): the release to the pool.
     virtual void Release();                                                 // 4
-    // CGameTriggerCondition_MONSTER_KILL::vf05 (0x690670): the base's set-up runs twice
-    // (BUG(GS-2712)), then the reference object of the code name MONSTER_SELECT
-    // (GameReferenceData_FindObjByCodeName) gives m_dwRefObjID. 0 (asserted for a missing
+    // CGameTriggerCondition_MONSTER_KILL::vf05 (0x690670): the base's set-up (once; the
+    // binary runs it twice), then the reference object of the code name MONSTER_SELECT
+    // (CReferenceData::FindObjByCodeName) gives m_dwRefObjID. 0 (asserted for a missing
     // parameter or no STRING) on failure.
     virtual int Init(const RefTriggerCondition* pRef, CGameTrigger* pTrigger); // 5
     void ResetForPool() { Clear(); }
@@ -269,7 +268,8 @@ public:
     // CGameTriggerCondition_MONSTER_RARITY_KILL::vf04 (0x691B30): the release to the pool.
     virtual void Release();                                                 // 4
     // CGameTriggerCondition_MONSTER_RARITY_KILL::vf05 (0x690CD0, chunk 111): the base's set-up
-    // twice (BUG(GS-3413)), then NUM_INPUT as the rarity (missing / not INT32: asserted, 0).
+    // (once; twice in the binary), then NUM_INPUT as the rarity (missing / not INT32: asserted,
+    // 0).
     virtual int Init(const RefTriggerCondition* pRef, CGameTrigger* pTrigger); // 5
     void ResetForPool() { Clear(); }
 
@@ -306,7 +306,7 @@ public:
     // CGameTriggerCondition_MONSTER_LEVEL_KILL::vf04 (0x691B80): the release to the pool.
     virtual void Release();                                                 // 4
     // CGameTriggerCondition_MONSTER_LEVEL_KILL::vf05 (0x690F90, chunk 111): the base's set-up
-    // twice (BUG(GS-3413)), then SIGN_SELECT and NUM_INPUT.
+    // (once; twice in the binary), then SIGN_SELECT and NUM_INPUT.
     virtual int Init(const RefTriggerCondition* pRef, CGameTrigger* pTrigger); // 5
     void ResetForPool() { Clear(); }
 

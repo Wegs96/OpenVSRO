@@ -9,7 +9,7 @@
 #include "SR_GameServer/Quest/BasicQuest.h"
 #include "SR_GameServer/Quest/NormalEvent.h"
 #include "ServerCommon/RefDataObj.h"               // RefObjCommon (QUEST_UPDATE_SPAWN_UNIQUE)
-#include "SR_GameServer/GameExtern.h"              // GameReferenceData_FindObjByCodeName
+#include "SR_GameServer/GameExtern.h"              // CReferenceData::FindObjByCodeName
 #include "SR_GameServer/GameServerExtern.h"        // GetSingleton_CGameReferenceData, GOBJ_ENTRY_POINT
 
 // 0xD6A9F0: the global event handlers (defined in EventHandlers.cpp; the quest setups add their
@@ -380,9 +380,9 @@ int QEV_AllBasicTalkMenu(CBasicQuest* pQuest, IGObj* pPlayer);
 // the world is closed (slot 30). Then the end check: a user with no achievement count ends it (0)
 // unless its quest is closed (4) or dropped (6): then it leaves; when none ended it the world is
 // closed and the handler unlinks itself. 0.
-// BUG(GS-3950): _Step 1 is an 8-byte value with an unwritten high DWORD.
-// BUG(GS-3990): without the ghost's reference row the spawn still reads its ID (a NULL
-// dereference); _SOLDIER gets the reference row, not the ghost.
+// In the binary _Step 1 is an 8-byte value with an unwritten high DWORD.
+// Without the ghost's reference row the player leaves and the step ends; _SOLDIER keeps the
+// spawned ghost.
 #define QUEST_ON_UPDATE_HWAN_GHOST(NS, Mob, wRegion, fX, fY, fZ, nAI, byFlags, Talk10)       \
     int NS::OnUpdate::Handle(CGameEventArg* pArg)                                           \
     {                                                                                       \
@@ -442,18 +442,16 @@ int QEV_AllBasicTalkMenu(CBasicQuest* pQuest, IGObj* pPlayer);
             float fUnit = (float)((double)rand() / 32767.0);                                \
             float fAngle = (float)(fUnit * 6.283185482025146 + 0.0);                        \
             std::string strMob(Mob);                                                        \
-            const RefObjCommon* pRef = (const RefObjCommon*)GameReferenceData_FindObjByCodeName( \
-                GetSingleton_CGameReferenceData(), std::string(strMob.c_str()));            \
+            const RefObjCommon* pRef = (const RefObjCommon*)(\
+                GetSingleton_CGameReferenceData())->FindObjByCodeName(std::string(strMob.c_str()));            \
             DWORD* pSoldier = QUEST_LAYER_DWORD(NS, "SOLDIER");                             \
-            if (pRef)                                                                       \
-                *pSoldier = (DWORD)(DWORD_PTR)pRef;                                         \
-            else                                                                            \
+            if (!pRef)                                                                      \
             {                                                                               \
                 BSAssertFail();                                                             \
                 pPlayer->LeaveWorldReq();                                                   \
+                return 0;                                                                   \
             }                                                                               \
             DWORD dwAI = g_pEventGameServer->GetAIOfCodeName(strMob, (nAI));                \
-            /* BUG(GS-3990): pRef is not NULL-checked here. */                              \
             IGObj* pMob = (IGObj*)(DWORD_PTR)g_pEventGameServer->SpawnMonster(              \
                 (const DWORD*)pPlayer->GetWorldID(&pos), 1, (DWORD)pRef->ID, dwAI, place,   \
                 (WORD)(int)fAngle, 0.0f, NULL, (byFlags));                                  \
@@ -461,6 +459,7 @@ int QEV_AllBasicTalkMenu(CBasicQuest* pQuest, IGObj* pPlayer);
             {                                                                               \
                 pMob->GetEventHandlers()->AddHandler(0, 2, new NS::OnDeadForGhost, NULL);   \
                 pMob->SetChangeObjActiveState();                                            \
+                *pSoldier = (DWORD)(DWORD_PTR)pMob;                                         \
             }                                                                               \
             else                                                                            \
             {                                                                               \
@@ -534,8 +533,8 @@ int QEV_AllBasicTalkMenu(CBasicQuest* pQuest, IGObj* pPlayer);
     }
 
 // Q102 (OnDeadForSoldier_2_2::Handle; 0x9003D0): {dead object, killer}: the monster Mob moves the
-// killer's _bsNextSpawnObjTime 10 min past _ElapsedTime and the handler unlinks itself. 0.
-// BUG(GS-3991): the killer is not NULL-checked.
+// killer's _bsNextSpawnObjTime 10 min past _ElapsedTime and the handler unlinks itself. 0; 2
+// without a killer.
 #define QUEST_ON_DEAD_FOR_SOLDIER_RESPAWN(NS, Name, Mob)                                    \
     int NS::Name::Handle(CGameEventArg* pArg)                                               \
     {                                                                                       \
@@ -543,6 +542,8 @@ int QEV_AllBasicTalkMenu(CBasicQuest* pQuest, IGObj* pPlayer);
         IGObj* pKiller = NULL;                                                              \
         pArg->Read(&pDead, 4);                                                              \
         pArg->Read(&pKiller, 4);                                                            \
+        if (!pKiller)                                                                       \
+            return 2;                                                                       \
         if (g_pEventGameServer->CompareText(pDead->GetCodeName(), Mob))                     \
             return 0;                                                                       \
         DWORD* pElapsed = (DWORD*)pKiller->GetWorldLayerData(#NS "_ElapsedTime");           \
@@ -586,7 +587,7 @@ int QEV_AllBasicTalkMenu(CBasicQuest* pQuest, IGObj* pPlayer);
 // ends), prepares the quest data, starts it with the accept text (saved when there is data)
 // and sends the deliver text; another answer the no-reward text; page 2 closes and updates the
 // spots. Kind 2 otherwise: page 2 closes (and the spots), page 3 pays (step 1, slot 65 with 1;
-// the logs as in the item quests, BUG(GS-2464)); then the menu closes, COMMON_END after a pay
+// the logs as in the item quests); then the menu closes, COMMON_END after a pay
 // (m_dw48C) and the spots. The binary returns void: eax is the last call's result here (the
 // status / kind / page values it leaves otherwise; 0 when not ready).
 #define QUEST_HWAN_1_3_SETUP(Class, Quest, PreQuest, Giver)                                 \
@@ -730,7 +731,7 @@ int Class::OnEvent01(IGObj* pNPC, int /*nEvent*/, int nKind, IGObj* pPlayer)    
         else                                                                                \
         {                                                                                   \
             g_pEventGameServer->Log(0x2000000,                                              \
-                                    "fail pay quest. because don`t have QuestData : %d[%d] - >%s", \
+                                    "fail pay quest. because don`t have QuestData : %s[%d] - >%s", \
                                     m_strCodeName.c_str(), m_dwID, pPlayer->GetCharName()); \
         }                                                                                   \
     }                                                                                       \
@@ -757,7 +758,7 @@ int Class::OnEvent01(IGObj* pNPC, int /*nEvent*/, int nKind, IGObj* pPlayer)    
 
 // OnEnterWorld::Handle (0x8F1C80 / 0x8F9930 / 0x901150; asm identical but the names and the
 // second soldier's value): QUEST_ON_ENTER_WORLD_HWAN with three more layer values 0:
-// _bsNextSpawnObjTime, _SOLDIER and _SOLDIER_<Second>. Same GS-3950 (six values).
+// _bsNextSpawnObjTime, _SOLDIER and _SOLDIER_<Second>. Same unwritten high DWORDs (six values).
 #define QUEST_ON_ENTER_WORLD_SOLDIER(NS, Second)                                            \
     QUEST_ON_ENTER_WORLD_SCRIPT_BODY(NS, (void)0,                                           \
         {                                                                                   \
@@ -775,7 +776,7 @@ int Class::OnEvent01(IGObj* pNPC, int /*nEvent*/, int nKind, IGObj* pPlayer)    
 // GetAIOfCodeName(Mob, 1), the flags 1): it gets the handler Dead (kind 0, event 2) and becomes
 // active (slot 125); a failed spawn asserts and the player leaves. Before: ValueFetch (the
 // layer value that keeps it) and, with bRefCheck, a missing reference row asserts and the player
-// leaves (both copies go on with the row: BUG(GS-3996)). Kept: Keep (pMob).
+// leaves; without the row the step ends (0). Kept: Keep (pMob).
 #define QUEST_SOLDIER_SPAWN(NS, Mob, wRegion, fX, fY, fZ, Dead, ValueFetch, bRefCheck, Keep)  \
     {                                                                                       \
         GOBJ_PLACE place;                                                                   \
@@ -793,16 +794,19 @@ int Class::OnEvent01(IGObj* pNPC, int /*nEvent*/, int nKind, IGObj* pPlayer)    
         fUnit = (float)((double)rand() / 32767.0);                                          \
         float fRadius = (float)(fUnit * 10.0 + 90.0);                                       \
         std::string strMob(Mob);                                                            \
-        const RefObjCommon* pRef = (const RefObjCommon*)GameReferenceData_FindObjByCodeName( \
-            GetSingleton_CGameReferenceData(), std::string(strMob.c_str()));                \
+        const RefObjCommon* pRef = (const RefObjCommon*)(\
+            GetSingleton_CGameReferenceData())->FindObjByCodeName(std::string(strMob.c_str()));                \
         ValueFetch;                                                                         \
-        if ((bRefCheck) && !pRef)                                                           \
+        if (!pRef)                                                                          \
         {                                                                                   \
-            BSAssertFail();                                                                 \
-            pPlayer->LeaveWorldReq();                                                       \
+            if (bRefCheck)                                                                  \
+            {                                                                               \
+                BSAssertFail();                                                             \
+                pPlayer->LeaveWorldReq();                                                   \
+            }                                                                               \
+            return 0;                                                                       \
         }                                                                                   \
         DWORD dwAI = g_pEventGameServer->GetAIOfCodeName(strMob, 1);                        \
-        /* BUG(GS-3996): pRef is not NULL-checked here. */                                  \
         IGObj* pMob = (IGObj*)(DWORD_PTR)g_pEventGameServer->SpawnMonster(                  \
             (const DWORD*)pPlayer->GetWorldID(&pos), 1, (DWORD)pRef->ID, dwAI, place,       \
             (WORD)(int)fAngle, fRadius, NULL, 1);                                           \
@@ -840,12 +844,11 @@ int Class::OnEvent01(IGObj* pNPC, int /*nEvent*/, int nKind, IGObj* pPlayer)    
 //   soldier is killed (slot 124 with 3, 0xFF, 0), the timer 15 s, step 4, the player's TalkEnd
 //   (no soldier: assert, 2). When no user keeps the instance the world is closed and the handler
 //   unlinks itself. 0.
-// BUG(GS-3950): _SOLDIER and _SOLDIER_DOCTOR are set again from themselves (8 bytes, the high
+// In the binary _SOLDIER and _SOLDIER_DOCTOR are set again from themselves (8 bytes, the high
 //   DWORD is the layer's own).
 // BUG(GS-3995): the loop ends at the first user that keeps the instance: the users after it are
 //   not looked at, so their life does not count (a party whose first keeper is dead fails while
 //   later users live; the later dropped users do not leave).
-// BUG(GS-3996): a missing reference row of the soldiers is dereferenced (step 2 asserts first).
 #define QUEST_ON_UPDATE_HWAN_SOLDIER(NS, Mob1, wReg1, fX1, fY1, fZ1, Dead1, Mob2, wReg2, fX2, \
                                      fY2, fZ2, Dead2, bKeepSecond, nNextSpawn, Talk2, Talk3,  \
                                      TalkEnd, bWaitStep3, bCountTest)                         \
@@ -1047,7 +1050,7 @@ int Class::OnEvent01(IGObj* pNPC, int /*nEvent*/, int nKind, IGObj* pPlayer)    
         pArg->Read(&pKiller, 4);                                                            \
         if (g_pEventGameServer->CompareText(pDead->GetCodeName(), Mob))                     \
             return 0;                                                                       \
-        /* BUG(GS-3691): the binary passes the 8-byte value with only its low DWORD set */  \
+        /* The binary passes the 8-byte value with only its low DWORD set */                \
         /* (the high one is an unwritten stack DWORD); 0 here. */                           \
         __int64 nStep = 0;                                                                  \
         if (!pKiller)                                                                       \
@@ -1333,10 +1336,10 @@ int Class::OnEvent01(IGObj* pNPC, int /*nEvent*/, int nKind, IGObj* pPlayer)    
 // the layer and gives the layer's handlers an OnUpdate (kind 0, event 19). Then this handler's
 // table gets an OnLeaveWorld (kind 0, event 4), ExtraHandler and an OnEventZoneEntered (kind 1,
 // event 25); the handler unlinks itself. 0 after the layer set-up, else 2.
-// BUG(GS-3950): the three layer values are 8-byte values with unwritten high DWORDs.
+// In the binary the three layer values are 8-byte values with unwritten high DWORDs.
 // QUEST_ON_ENTER_WORLD_SCRIPT_B14 (QNO_TQ_BAEKRYEOUNG_14 0x8E7C60): no place save, and the layer
-// set-up also sets _NextSwepTime, _EventTimeStatus and _NextEventTime 0 (six values for
-// GS-3950).
+// set-up also sets _NextSwepTime, _EventTimeStatus and _NextEventTime 0 (six unwritten high
+// DWORDs).
 #define QUEST_ON_ENTER_WORLD_SCRIPT(NS, ExtraHandler)                                       \
     QUEST_ON_ENTER_WORLD_SCRIPT_BODY(NS, pPlayer->SaveCurPosAsLastTelPosition(), (void)0,   \
                                      ExtraHandler)
@@ -1484,12 +1487,12 @@ int Class::OnEvent01(IGObj* pNPC, int /*nEvent*/, int nKind, IGObj* pPlayer)    
 // OnLeaveWorld (kind 0, event 4) that holds a new OnPartyStatusChanged (kind 1, event 22) and
 // an OnAfterActivated (kind 1, event 23); the handler unlinks itself. 0 after the layer set-up,
 // else 2.
-// BUG(GS-3950): the four layer values are 8-byte values with only their low DWORD written (the
+// In the binary the four layer values are 8-byte values with only their low DWORD written (the
 // high DWORDs are unwritten stack); 0 here.
 // C138: QUEST_ON_ENTER_WORLD_INSTANCE_TQ (QNO_TQ_GENERALORDER_4 / ORNAMENT_4 / STONEBOARD_4,
 // 0x8D4340 / 0x8D9230 / 0x8DDC10, one shape, diffed): the layer set-up also sets _MobKillTime,
 // _TimeStage and _CinematicTime 0, and the handler table also gets an OnEventZoneEntered (kind 1,
-// event 25) after the OnAfterActivated. Same GS-3950 (seven values).
+// event 25) after the OnAfterActivated. Same unwritten high DWORDs (seven values).
 #define QUEST_ON_ENTER_WORLD_INSTANCE(NS)                                                   \
     QUEST_ON_ENTER_WORLD_INSTANCE_BODY(NS, (void)0, (void)0)
 #define QUEST_ON_ENTER_WORLD_INSTANCE_TQ(NS)                                                \
@@ -1585,7 +1588,7 @@ int Class::OnEvent01(IGObj* pNPC, int /*nEvent*/, int nKind, IGObj* pPlayer)    
 // _ElapsedTime + 60000 (bKeepElapsed) or _ElapsedTime 0 and _EVENT_TIMER 60000; the teleport
 // (one zero point, kind GOBJ_SPAWN_IN_SET) is attached (a failure: 9999) and the handler unlinks
 // itself; 0.
-// BUG(GS-3950): <quest>_Step is passed as an 8-byte value with an unwritten high DWORD.
+// In the binary <quest>_Step is passed as an 8-byte value with an unwritten high DWORD.
 #define QUEST_ON_DEAD_TELEPORT(NS, Mob, Talk, nTimeLimit, bKeepElapsed)                     \
     int NS::OnDead::Handle(CGameEventArg* pArg)                                             \
     {                                                                                       \
@@ -1628,7 +1631,7 @@ int Class::OnEvent01(IGObj* pNPC, int /*nEvent*/, int nKind, IGObj* pPlayer)    
         GOBJ_SPAWN_INFO info;                                                               \
         GAME_POINT aPoint[5];                                                               \
         for (int i = 0; i < 5; ++i)                                                         \
-            GamePoint_InitTarget(&aPoint[i]);                                               \
+            aPoint[i].InitTarget();                                               \
         aPoint[0].dw00 = 0;                                                                 \
         info.vecPoint.push_back(aPoint[0]);                                                 \
         info.x.nKind = GOBJ_SPAWN_IN_SET;                                                   \
@@ -1716,7 +1719,7 @@ int Class::OnEvent01(IGObj* pNPC, int /*nEvent*/, int nKind, IGObj* pPlayer)    
 // 0. Else the monster gets an OnDead (kind 0, event 2, no list), is kept as <quest>_<Unique>,
 // _UniqueSpawned 1, then TimerSetup (_EVENT_TIMER), and every user in the quest's world gets the
 // character state 13. 0.
-// BUG(GS-3950): _<Unique> and _EVENT_TIMER are 8-byte values with an unwritten high DWORD.
+// In the binary _<Unique> and _EVENT_TIMER are 8-byte values with an unwritten high DWORD.
 #define QUEST_UPDATE_SPAWN_UNIQUE(NS, Mob, Unique, TimerSetup)                              \
     {                                                                                       \
         GOBJ_PLACE place;                                                                   \
@@ -1731,8 +1734,8 @@ int Class::OnEvent01(IGObj* pNPC, int /*nEvent*/, int nKind, IGObj* pPlayer)    
         float fAngle = (float)(fUnit * 6.283185482025146 + 0.0);                            \
         fUnit = (float)((double)rand() / 32767.0);                                          \
         float fRadius = (float)(fUnit * 80.0 + 20.0);                                       \
-        const RefObjCommon* pRef = (const RefObjCommon*)GameReferenceData_FindObjByCodeName( \
-            GetSingleton_CGameReferenceData(), std::string(Mob));                           \
+        const RefObjCommon* pRef = (const RefObjCommon*)(\
+            GetSingleton_CGameReferenceData())->FindObjByCodeName(std::string(Mob));                           \
         if (!pRef)                                                                          \
             return 9999;                                                                    \
         DWORD dwAI = g_pEventGameServer->GetAIOfCodeName(std::string(Mob), 0);              \
@@ -2026,8 +2029,7 @@ int Class::OnEvent01(IGObj* pNPC, int /*nEvent*/, int nKind, IGObj* pPlayer)    
 //   general: 2). When no user keeps the instance every user whose quest is not dropped gets
 //   UIIT_MSG_QUEST_INS_CONDITION and is sent to the default world (slot 190), and the handler
 //   unlinks itself. 0.
-// BUG(GS-3950): _TOMBGENERAL is passed as an 8-byte value with an unwritten high DWORD.
-// BUG(GS-3971): the users of step 2 stages 0 / 1 are not NULL-checked.
+// In the binary _TOMBGENERAL is passed as an 8-byte value with an unwritten high DWORD.
 // BUG(GS-3972): the end check keeps its "all dead" flag in _MobKillTime (2 / 1): a party that
 // was all dead while it waited for the next general makes step 0 count the 10 s from 1 / 2 ms
 // instead of from the kill, so the next general comes at once.
@@ -2088,8 +2090,8 @@ int Class::OnEvent01(IGObj* pNPC, int /*nEvent*/, int nKind, IGObj* pPlayer)    
                     return 9999;                                                            \
                 }                                                                           \
                 const RefObjCommon* pRef =                                                  \
-                    (const RefObjCommon*)GameReferenceData_FindObjByCodeName(               \
-                        GetSingleton_CGameReferenceData(), std::string(pszMob));            \
+                    (const RefObjCommon*)(\
+                        GetSingleton_CGameReferenceData())->FindObjByCodeName(std::string(pszMob));            \
                 if (!pRef)                                                                  \
                     return 9999;                                                            \
                 DWORD dwAI = g_pEventGameServer->GetAIOfCodeName(std::string(pszMob), 0);   \
@@ -2171,18 +2173,24 @@ int Class::OnEvent01(IGObj* pNPC, int /*nEvent*/, int nKind, IGObj* pPlayer)    
                 switch (*pStage)                                                            \
                 {                                                                           \
                 case 0:                                                                     \
-                    /* BUG(GS-3971): no NULL check of the user. */                          \
                     for (GObjUserMap::iterator it = pUsers->begin(); it != pUsers->end();   \
                          ++it)                                                              \
-                        it->second->SendQuestEventMessage((DWORD)(DWORD_PTR)(Msg20), 1, 0); \
+                    {                                                                       \
+                        if (it->second)                                                     \
+                            it->second->SendQuestEventMessage((DWORD)(DWORD_PTR)(Msg20),    \
+                                                              1, 0);                        \
+                    }                                                                       \
                     *pTimer += 300000;                                                      \
                     ++*pStage;                                                              \
                     break;                                                                  \
                 case 1:                                                                     \
-                    /* BUG(GS-3971) */                                                      \
                     for (GObjUserMap::iterator it = pUsers->begin(); it != pUsers->end();   \
                          ++it)                                                              \
-                        it->second->SendQuestEventMessage((DWORD)(DWORD_PTR)(Msg21), 1, 0); \
+                    {                                                                       \
+                        if (it->second)                                                     \
+                            it->second->SendQuestEventMessage((DWORD)(DWORD_PTR)(Msg21),    \
+                                                              1, 0);                        \
+                    }                                                                       \
                     *pTimer += 300000;                                                      \
                     ++*pStage;                                                              \
                     break;                                                                  \
@@ -2272,7 +2280,7 @@ int Class::OnEvent01(IGObj* pNPC, int /*nEvent*/, int nKind, IGObj* pPlayer)    
 // the time limit cleared (slot 113 with 0, 1, 0); then _ElapsedTime and _MobKillTime are 0,
 // _EVENT_TIMER 60 s and the teleport is attached (a failure 9999). The handler unlinks itself;
 // 0.
-// BUG(GS-3950): _Step is passed as an 8-byte value with an unwritten high DWORD.
+// In the binary _Step is passed as an 8-byte value with an unwritten high DWORD.
 // BUG(GS-3970): the layer reset and the attach are inside the user loop: without a user in the
 // quest's world the teleport gets no capability (nobody can use it), and every further user
 // attaches it again.
@@ -2325,7 +2333,7 @@ int Class::OnEvent01(IGObj* pNPC, int /*nEvent*/, int nKind, IGObj* pPlayer)    
         GOBJ_SPAWN_INFO info;                                                               \
         GAME_POINT aPoint[5];                                                               \
         for (int i = 0; i < 5; ++i)                                                         \
-            GamePoint_InitTarget(&aPoint[i]);                                               \
+            aPoint[i].InitTarget();                                               \
         PointSetup                                                                          \
         info.vecPoint.push_back(aPoint[0]);                                                 \
         info.x.nKind = GOBJ_SPAWN_IN_SET;                                                   \

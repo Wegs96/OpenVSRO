@@ -168,9 +168,13 @@ int CRefInstanceGenerator::LoadNest(RefTableEntry*, unsigned int)
         RefNestRow* pNest = it->second;
         CReferenceData::RefHiveMap::iterator itHive = pData->m_mapHive.find(pNest->HiveID);
         RefHiveRow* pHive = itHive == pData->m_mapHive.end() ? NULL : itHive->second;
+        // A nest of an unknown hive asserts and is skipped (the original appended it through
+        // the NULL hive).
         if (!pHive)
+        {
             BSAssertFail();
-        // BUG(SM-060): a nest of an unknown hive is appended through a NULL hive.
+            continue;
+        }
         // The vector holds the NestID (the first DWORD of the row), not the row (SR_ShardManager
         // 0x4A9E80 and SR_GameServer 0x6BAEA0 both push *pNest).
         pHive->vecNest.push_back(pNest->NestID);
@@ -297,7 +301,8 @@ int RefData_BuildRankingContributionTable(RefRankingPackets& packets, BYTE byTyp
     return RefQuest_BuildRankingTable(packets.m_vecContribution.at(byType - 1), mapRow);
 }
 
-// The packet is written even when the table fails; the rows stay allocated.
+// The packet is written even when the table fails; the rows are freed with the map (the original
+// leaks them).
 int CRefInstanceGenerator::LoadRankingActivity(RefTableEntry*, unsigned int nSlot)
 {
     CReferenceData* pData = this;
@@ -305,7 +310,8 @@ int CRefInstanceGenerator::LoadRankingActivity(RefTableEntry*, unsigned int nSlo
     int nResult = RefQuest_BuildUnique<RefRankingActivity>(mapRow, pData->m_pTables->at(nSlot));
     RefData_BuildRankingActivityTable(pData->m_RankingPackets, (BYTE)((nSlot - 0x40) / 2 + 1),
                                       mapRow);
-    // BUG(SM-061): the map goes without freeing its rows.
+    for (RefRankingActivityMap::iterator it = mapRow.begin(); it != mapRow.end(); ++it)
+        delete it->second;
     return nResult;
 }
 
@@ -317,7 +323,8 @@ int CRefInstanceGenerator::LoadRankingContribution(RefTableEntry*, unsigned int 
         RefQuest_BuildUnique<RefRankingContribution>(mapRow, pData->m_pTables->at(nSlot));
     RefData_BuildRankingContributionTable(pData->m_RankingPackets,
                                           (BYTE)((nSlot - 0x41) / 2 + 1), mapRow);
-    // BUG(SM-061): the map goes without freeing its rows.
+    for (RefRankingContributionMap::iterator it = mapRow.begin(); it != mapRow.end(); ++it)
+        delete it->second;
     return nResult;
 }
 
@@ -444,8 +451,9 @@ int CRefInstanceGenerator::LoadEventReward(CDBRecStream* pRecord)
         delete pRow;
         return 1;
     }
-    // BUG(SM-007): a duplicate ID is not inserted and leaks.
-    pData->m_mapEventReward.insert(std::make_pair(pRow->ID, pRow));
+    // A duplicate ID is not inserted and is freed (the original leaks it).
+    if (!pData->m_mapEventReward.insert(std::make_pair(pRow->ID, pRow)).second)
+        delete pRow;
     return 1;
 }
 
@@ -469,8 +477,9 @@ int CRefInstanceGenerator::LoadEventRewardItems(CDBRecStream* pRecord)
         map.insert(std::make_pair(pRow->EventRewardID, pList));
         return 1;
     }
-    // BUG(SM-007): a second row of the same item is not inserted and leaks.
-    it->second->insert(std::make_pair(pRow->ItemObjID, pRow));
+    // A second row of the same item is not inserted and is freed (the original leaks it).
+    if (!it->second->insert(std::make_pair(pRow->ItemObjID, pRow)).second)
+        delete pRow;
     return 1;
 }
 

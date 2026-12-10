@@ -31,7 +31,7 @@
 #include "SR_GameServer/GObjMob.h"             // GetSingleton_CEventDaemonMgr
 #include "SR_GameServer/GEventDaemon.h"        // CEventDaemonMgr
 #include "SR_GameServer/GObjPC.h"
-#include "SR_GameServer/GObjPC_COSManager.h"   // RefDataMap238_Find
+#include "SR_GameServer/GObjPC_COSManager.h"
 #include "SR_GameServer/Object/GObjPC_MsgHandler.h"        // CGuildManager::FindGuildByName
 #include "SR_GameServer/SiegeFortressMgr.h"
 #include "SR_GameServer/Guild.h"
@@ -164,7 +164,7 @@ DWORD PickUniqueAI(const BYTE* pRefObj)
     int nIndex = nRandom == 0 ? 3 : rand() % 4;
     if (!g_pGameReferenceData)
         BSAssertFail();
-    return (DWORD)RefDataMap238_Find((BYTE*)g_pGameReferenceData + 0x238, nIndex + 2001);
+    return (DWORD)g_pGameReferenceData->FindTactics(nIndex + 2001);
 }
 
 // sub_520D90 (flags in eax, reference object in esi): the low nibble of the spawn flags takes the
@@ -287,8 +287,11 @@ void GMSetBodyMode(CGObjPC* pPC, CMsg* pAck, WORD wCommand, char* pszLog, const 
         pPC->SetBodyMode(byMode, 0xFF, 0.0f, 0);
         pPC->m_COSManager.SetBodyModeAll(byMode);
         WriteResult(pAck, 1, wCommand);
-        // BUG(GS-854): the log names the mode twice ("Invisible: To Invisible").
-        if (GMFormat(pszLog, *pcchLog, "%s: To %s", strMode.c_str(), strMode.c_str()))
+        // The log names the previous mode first (the binary names the new mode twice,
+        // "Invisible: To Invisible").
+        const char* pszFrom = byCurrent == 3 ? "Invincible"
+                            : byCurrent == 4 ? "Invisible" : "Normal";
+        if (GMFormat(pszLog, *pcchLog, "%s: To %s", pszFrom, strMode.c_str()))
             BSAssertFail();
     }
 }
@@ -385,7 +388,8 @@ float PopFloatParam(DBParamList* pParams)
 // sub_520350 (request in ecx, answer in edx; player, command, answer flag pushed;
 // CGObjPC::OnCommandMoveToNpc): the command 31 {code name}: the player moves to the NPC of the
 // code name: an NPC of rarity 3 / 8 is looked up in the game (unknown here: the command goes to
-// the shard manager, no answer), the others through _GetNPCPosByCodename. Not into a world whose
+// the shard manager, no answer), the others through _GetNPCPosByCodename (the code name goes into
+// the SQL text with its quotes doubled; the original puts it in as it is). Not into a world whose
 // reference has the BYTE +0x20 set ({2, command}). Always TRUE.
 BOOL GMMoveToNPC(CMsg* pMsg, CMsg* pAck, CGObjPC* pPC, WORD wCommand, BOOL* pbAnswer)
 {
@@ -404,7 +408,7 @@ BOOL GMMoveToNPC(CMsg* pMsg, CMsg* pAck, CGObjPC* pPC, WORD wCommand, BOOL* pbAn
         std::string strKey(strCodeName.c_str());
         if (!g_pGameReferenceData)
             BSAssertFail();
-        pRefObj = GameReferenceData_FindObjByCodeName(g_pGameReferenceData, strKey);
+        pRefObj = g_pGameReferenceData->FindObjByCodeName(strKey);
     }
     if (!pRefObj)
     {
@@ -433,9 +437,16 @@ BOOL GMMoveToNPC(CMsg* pMsg, CMsg* pAck, CGObjPC* pPC, WORD wCommand, BOOL* pbAn
     }
     else
     {
+        std::string strSqlName;
+        for (std::string::size_type i = 0; i < strCodeName.size(); ++i)
+        {
+            if (strCodeName[i] == '\'')
+                strSqlName += '\'';
+            strSqlName += strCodeName[i];
+        }
         char szQuery[0xC00];
         if (GMFormat(szQuery, 0xC00, "{CALL _GetNPCPosByCodename ('%s', ?, ?, ?, ?, ? )}",
-                     strCodeName.c_str()))
+                     strSqlName.c_str()))
         {
             LogPrintf(0x2000000, "[%s] Query Statement copy Failed",
                       "CGObjPC::OnCommandMoveToNpc");
@@ -688,7 +699,7 @@ void CGObjPC::OnGMCommandReq(CMsg* pMsg)
         DWORD dwRefItemID = pMsg->ReadForwardOnly<DWORD>();
         BYTE byCount = pMsg->ReadForwardOnly<BYTE>();
         const BYTE* pRefObj =
-            (const BYTE*)((CReferenceData*)((GetSingleton_CGameReferenceData())))->FindRefObj(dwRefItemID);
+            (const BYTE*)GetSingleton_CGameReferenceData()->FindRefObj(dwRefItemID);
         if (pRefObj)
         {
             WORD wTypeID = *(const WORD*)(pRefObj + 0x80);
@@ -898,10 +909,14 @@ void CGObjPC::OnGMCommandReq(CMsg* pMsg)
         // GM.
         DWORD dwGameID = pMsg->ReadForwardOnly<DWORD>();
         CGObj* pObj = CGame::FindObjectByID(dwGameID);
-        // BUG(GS-853): an unknown object or one that is not a monster leaves the handler
-        // without releasing the answer packet.
+        // An unknown object or one that is not a monster leaves the handler; the answer packet is
+        // released (the binary leaks it).
         if (!pObj || !pObj->IsMonster())
+        {
+            if (pAck)
+                g_pBSNet->ReleaseMsg(pAck);
             return;
+        }
         CGObjChar* pMob = (CGObjChar*)pObj;
         WriteResult(pAck, 1, wCommand);
         std::string strCodeName(pMob->GetCodeName() ? pMob->GetCodeName() : "Unknown");
@@ -984,15 +999,14 @@ void CGObjPC::OnGMCommandReq(CMsg* pMsg)
         BYTE byCount = 0;
         *pMsg >> strRentCode;
         *pMsg >> byCount;
-        DWORD* pRent = (DWORD*)GameReferenceData_FindB0CByName(strRentCode.c_str(),
-                                                              GetSingleton_CGameReferenceData());
+        DWORD* pRent = (DWORD*)GetSingleton_CGameReferenceData()->FindRentItem(strRentCode.c_str());
         if (!pRent)
         {
             WriteResult(pAck, 2, wCommand);
             break;
         }
         const BYTE* pRefObj =
-            (const BYTE*)((CReferenceData*)((GetSingleton_CGameReferenceData())))->FindRefObj(*pRent);
+            (const BYTE*)GetSingleton_CGameReferenceData()->FindRefObj(*pRent);
         if (!pRefObj || !RefObj_TypeIdIsClass0C(*(const WORD*)(pRefObj + 0x80)))
         {
             WriteResult(pAck, 2, wCommand);
@@ -1190,8 +1204,7 @@ BOOL ED_Job::Read(CMsg* pMsg)
         if (!pAction->Read(pMsg))
         {
             pMsg->m_wReadPos = pMsg->m_wWritePos;
-            // BUG(GS-870): as Clear.
-            delete pAction;
+            EDA_Delete(pAction);
             Clear();
             return FALSE;
         }

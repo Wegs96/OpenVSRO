@@ -81,7 +81,7 @@ WORD GlobalManagerID()
 }
 
 // The punishment slots in the login data (sUserLoginInfo + 0x1C, 17 bytes each: an active
-// byte and the 16-byte punishment). sPunishment_SetSlot (0x41b380) indexes them with
+// byte and the 16-byte punishment). sPunishmentPeriod::SetSlot (0x41b380) indexes them with
 // bySlot - 3 and asserts bySlot <= 4.
 BYTE* PunishmentSlot(CUser* pUser, BYTE bySlot)
 {
@@ -223,7 +223,7 @@ void CMainProcess::OnServerBodyStateChanged(SERVER_BODY* pBody, int nOldState)
         if (m_ShardInfo.nLocale != SHARD_LOCALE_NONE)
         {
             CMsg* pInfo = AllocMsg(SHARD_MSG_SHARD_INFO);
-            sShardInfo_Write(&m_ShardInfo, pInfo);
+            m_ShardInfo.Write(pInfo);
             SendAndRelease(pCord->dwSessionID, pInfo);
         }
     }
@@ -246,8 +246,9 @@ void CMainProcess::OnMsg_4004(CMsg* pMsg, DWORD dwRelayID, DWORD, CMassiveMsg*)
     {
         CMsg* pReply = AllocMsg(0x8004);
         WriteByte(pReply, 2);
-        // BUG(SM-432): the failure answer writes the shard ID of the missing self body.
-        pReply->WriteBytes(ShardIDPtr(), 2);
+        // Shard ID 0: the original reads it through the missing self body.
+        WORD wShardID = 0;
+        pReply->WriteBytes(&wShardID, 2);
         SendRelayReply(pMsg->m_dwSessionID, dwRelayID, pReply);
         return;
     }
@@ -351,7 +352,7 @@ void CMainProcess::OnMsg_4014(CMsg* pMsg, DWORD dwRelayID, DWORD, CMassiveMsg*)
     }
     CMsg* pReply = AllocMsg(0x8014);
     Msg_WriteString(pReply, std::string("Invetigate Suspect User").c_str());
-    DWORD dwResult = SuspectedUser_SendCommand(&vecJID, this, dwCommand);
+    DWORD dwResult = SendSuspectedUserCommand(&vecJID, dwCommand);
     DWORD dwCount = (DWORD)vecJID.size();
     pReply->WriteBytes(&dwResult, 4);
     pReply->WriteBytes(&g_pSelfBody->wShardID, 2);
@@ -359,9 +360,7 @@ void CMainProcess::OnMsg_4014(CMsg* pMsg, DWORD dwRelayID, DWORD, CMassiveMsg*)
     pReply->WriteBytes(&dwCount, 4);
     for (size_t i = 0; i < vecJID.size(); ++i)
         pReply->WriteBytes(&vecJID.at(i), 4);
-    SendRelayReply(pMsg->m_dwSessionID, dwRelayID, pReply);
-    // BUG(SM-430): SendRelayReply already released the reply.
-    g_pBSNet->ReleaseMsg(pReply);
+    SendRelayReply(pMsg->m_dwSessionID, dwRelayID, pReply);   // releases the reply
 }
 
 // 0x4021 {DWORD, string, six WORDs}: sets the local time of the machine (only with
@@ -525,7 +524,7 @@ void CMainProcess::OnMsg_380E(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
                 g_pGuildManager->RemoveMember(dwGuildID, dwCharID, 3);
             }
             CTrainingCampCommon* pCamp =
-                TrainingCampMgr_FindCampByChar(dwCharID, Asserted(g_pTrainingCampManager));
+                Asserted(g_pTrainingCampManager)->FindCampByChar(dwCharID);
             if (pCamp)
             {
                 DWORD dwCampID = pCamp->GetID();
@@ -789,8 +788,8 @@ void CMainProcess::OnMsg_B11C(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
     pMsg->Read(dwSession);
     CMsg* pOut = AllocMsg(0xB11B);
     pOut->CopyPayloadFrom(pMsg, 1);
-    // BUG(SM-433): the message is sent but never released.
     g_pBSNet->SendMsg(dwSession, pOut);
+    g_pBSNet->ReleaseMsg(pOut);
 }
 
 // 0xA31A {DWORD request, DWORD session, DWORD, DWORD, ...}: 0xB11B {DWORD, DWORD, ...} to the

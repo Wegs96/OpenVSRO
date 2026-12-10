@@ -27,12 +27,12 @@ struct STORAGE_UPDATE;
 // files of the second run of this part call in later parts. Each block names its owner; the
 // owner replaces the declaration with its definition (or a member).
 
-// GS37 / GS38: sub_4F76E0 Msg_WriteStorageUpdate (GObjPC_StorageMsg.h), sub_4FA430
+// GS37 / GS38: sub_4F76E0 STORAGE_UPDATE::Write (GObjPC_StorageMsg.h), sub_4FA430
 // CGObjPC_COSManager::SpawnLoaded, sub_4F9820 Timestamp_GetSpanToNow / sub_4F9380
-// GameRefData_FindQuestID (GObjPCRecord.h).
+// CReferenceData::FindQuestID (GObjPCRecord.h).
 
-// GS56: the quest manager calls (QuestMgr_GetQuestStatus, QuestMgr_GetAchievementCount,
-// QuestMgr_FindQuestData, ..) are declared in GObjPC_Calls.h (GS36).
+// GS56: the quest manager calls (GetQuestStatus, GetAchievementCount, FindQuestData, ..) are
+// members of CGObjPC_QuestManager (GObjPC_QuestManager.h).
 
 // ---------------------------------------------------------------------------------------------
 // Provided by the guild part (CGuild, CGuildManager, the alliance)
@@ -79,7 +79,7 @@ class CTrainingCampManager;
 // sub_6351C0 (fortress in eax; manager, player, stream pushed; sub_4E0750): FALSE when nothing
 // was written.
 // CSiegeFortressMgr::WriteFortressBattleRecord (SiegeFortress.h).
-// CGameWorld slot 28 (+0x70, no argument): CGameWorld::Slot28 (GameWorld.h).
+// CGameWorld slot 28 (+0x70, no argument): CGameWorld::GetEntryUntouchableTime (GameWorld.h).
 // sub_5F88C0 (manager in ecx; world / layer, player pushed; CGObjPC::vf391): the player entered a
 // siege world.
 // CGameWorldMgr::Sub5F88C0: GameWorldMgr.h.
@@ -98,9 +98,7 @@ class CTrainingCampManager;
 // ---------------------------------------------------------------------------------------------
 // Provided by GS80 (the trijob block, +0x1FB4) and the party / guild parts
 
-// sub_60DD90: PC_TRIJOB_BLOCK::AddExp (GObjPC.h). sub_60E080 (block in esi): the trijob
-// experience.
-DWORD TrijobBlock_GetExp(void* pBlock);
+// sub_60DD90 / sub_60E080: PC_TRIJOB_BLOCK::AddExp / GetExp (GObjPC.h).
 // sub_5BD7F0: CParty::ShareTrijobExp (Party.h).
 // sub_5C6FB0: CGuildManager::OnWarKill (Guild.h).
 // sub_5C5760: CGuild::IsInSiege (Guild.h).
@@ -122,14 +120,11 @@ class CManager_D6A9B0;
 // Provided by the owners of the service set (0x4114D0) and of the date-time class (0x4B51D0,
 // 0x975530; sub_4E4680)
 
-// sub_4114D0 GObjServiceSet_FindEntry: GItemExpendable.h (Game.cpp).
+// sub_4114D0 CTimedJobManager::FindEntry: GItemExpendable.h (Game.cpp).
 // The date-time object of the game server (0x28 bytes on the stack of sub_4E4680; its owner
 // replaces this view).
 struct GS_DATETIME
 {
     BYTE    ab[0x28];
+    void GetCurrent();  // 0x4B51D0
 };
-// CDateTime::GetCurrent_4B51D0 (out in esi): now. LINKGAP pass 3: the engine uses BSLib's
-// CDateTime (BSLib\Util\TimeSpan.h, the same 0x28 bytes); this forwarder (GObjPC.cpp) stays for
-// the quest caller. DateTime_FromTime / DateTime_Diff: CDateTime(__time32_t) / operator-.
-void DateTime_GetCurrent(GS_DATETIME* pOut);

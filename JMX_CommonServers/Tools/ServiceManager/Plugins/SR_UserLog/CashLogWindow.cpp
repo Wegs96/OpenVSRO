@@ -72,7 +72,7 @@ bool CCashLogWindow::Create(HINSTANCE hInstance, HWND hParent)
     for (CertShardList::const_iterator it = pShards->begin(); it != pShards->end(); ++it)
     {
         const CERT_SHARD& shard = **it;
-        ComboBox_AddStringFmtWithData(hShard, shard.wManagerID, "%s", (const char*)shard.ab3 + 1);
+        ComboBox_AddStringFmtWithData(hShard, shard.wManagerID, "%s", shard.szName);
     }
     SendMessageA(hShard, CB_SETCURSEL, 0, 0);
     InsertMsgHandler(WM_SIZE, &CCashLogWindow::OnSize);
@@ -190,9 +190,10 @@ void CCashLogWindow::ReadReply(CMassiveMsg& reply)
                 m_Purchases.erase(current);
         }
     }
-    // BUG(SMCUL-003): on a repeated full page the original targets IDC_1008.
+    // A repeated full page disables "Query More" (the original targets IDC_1008, which Cash Log
+    // does not have).
     if (nRows >= CashPageSize && !bHasMore)
-        EnableItem(IDC_1008, false);
+        EnableItem(IDC_1023, false);
     else
         EnableItem(IDC_1023, bHasMore);
     const HWND hList = GetItem(IDC_1026);

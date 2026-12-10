@@ -117,11 +117,6 @@ inline CMsgStream& PCDataStream_Attach(CMsg* pMsg)
 
 }  // namespace
 
-CPCInventory* CGObjPC::Inventory()
-{
-    return (CPCInventory*)&m_Inventory;
-}
-
 // The byte +0x0E of the state block of a player (CGObj +0x30): 1 while it rides.
 BYTE& CGObjPC::RidingFlag()
 {
@@ -226,7 +221,8 @@ void CGObjPC_COSManager::RemoveAll(BYTE byReason)
         ++it;
         if (GObj_Cast(m_pOwner)->GetLifeState() == 2)
         {
-            // BUG(GS-750): the entry of a cart that despawns with its dead owner is not destroyed.
+            // The despawn releases the cart through its owner (CGObjCOS::DieDefault ->
+            // ReleaseCOSByID), which erases the map node and destroys the entry.
             pData->m_pCOS->Despawn();
         }
         else
@@ -370,7 +366,7 @@ BOOL CGObjPC_COSManager::ReleaseCOS(COSData* pData, BOOL bKeepCOS, BYTE byKind, 
             else
                 byState = 4;
             // BUILD: the call was lost in restructure R4a (375c825); restored from its parent.
-            m_pOwner->SendItemChange((CPCInventory*)&m_pOwner->m_Inventory,
+            m_pOwner->SendItemChange(&m_pOwner->m_Inventory,
                                      bySlot, 0x40, byState, 0);
         }
     }
@@ -443,7 +439,7 @@ BOOL CGObjPC_COSManager::StoreCOS(COSData* pData)
         BYTE bySlot = m_pOwner->m_Inventory.FindItemSlotFrom((CGItem*)pItem, 13);
         if (bySlot != 0xFF)
             // BUILD: the call was lost in restructure R4a (375c825); restored from its parent.
-            m_pOwner->SendItemChange((CPCInventory*)&m_pOwner->m_Inventory,
+            m_pOwner->SendItemChange(&m_pOwner->m_Inventory,
                                      bySlot, 0x40, 3, 0);
     }
     DWORD dwRefObjID = pData->m_pCOS->GetRefObjID();
@@ -586,7 +582,7 @@ WORD CGObjPC_COSManager::OnCOSJob(AQ_COSManipulator* pJob)
         wTypeID = pRef->TypeID;
         if (RefObj_IsGuildMercenary(wTypeID) == 1)
         {
-            if (GObjChar_HasEntry(m_pOwner, 2, 4))
+            if (m_pOwner->HasTimedJob(TIMED_JOB_PENALTY, 4))
                 BSAssertFail();
             GetSingleton_CLogBuilder()->LogChar(NULL, m_pOwner, 0x52, pRef->ID, byCount);
             if (!m_pOwner->RegisterTimedJob(2, 4, 1200, 0, 0, 0, 0, 0,
@@ -628,7 +624,7 @@ WORD CGObjPC_COSManager::OnCOSJob(AQ_COSManipulator* pJob)
         OnHGPChanged((int)pJob->m_dwSubject, (DWORD)pJob->m_dwTarget);
         return 1;
     case COS_OP_UPDATE_RENTTIME:
-        COSItem_SendRentTime((DWORD)pJob->m_dwSubject, this, (DWORD)pJob->m_dwTarget);
+        SendRentTime((DWORD)pJob->m_dwSubject, (DWORD)pJob->m_dwTarget);
         return 1;
     case COS_OP_NAMING:
         if ((DWORD)pJob->m_nResult == 0xFFFFFFFE)
@@ -666,7 +662,7 @@ BOOL CGObjPC_COSManager::SpawnNewCOS(CDBRecord* pRecord, DWORD dwItemID)
         bySlot = m_pOwner->m_Inventory.FindItemSlotFrom((CGItem*)pObj, 13);
         if (bySlot != 0xFF)
             // BUILD: the call was lost in restructure R4a (375c825); restored from its parent.
-            m_pOwner->SendItemChange((CPCInventory*)&m_pOwner->m_Inventory,
+            m_pOwner->SendItemChange(&m_pOwner->m_Inventory,
                                      bySlot, 0x40, 2, 0);
     }
     const RefObjCommon* pRef = static_cast<CInstanceObj*>(pRecord)->m_pRefObj;
@@ -738,7 +734,7 @@ BOOL CGObjPC_COSManager::SpawnLoadedPet(CharData* pData, DWORD dwItemID)
         pRecord->SetColumn(&InstanceCOSData::State, (BYTE)(pRecord->State | 2));
     BYTE byState = pItem->GetSummonState(pRecord->State);
     // BUILD: the call was lost in restructure R4a (375c825); restored from its parent.
-    m_pOwner->SendItemChange((CPCInventory*)&m_pOwner->m_Inventory,
+    m_pOwner->SendItemChange(&m_pOwner->m_Inventory,
                              bySlot, 0x40, byState, 0);
     COSData* pEntry = COSData::New();
     pEntry->m_dwItemID = dwItemID;
@@ -826,14 +822,12 @@ void CGObjPC_COSManager::OnHGPChanged(int nOldHGP, DWORD dwGameID)
     GObj_Cast(m_pOwner)->SendMsgToPeer(pMsg);
 }
 
-void COSItem_SendRentTime(DWORD dwItemID, CGObjPC_COSManager* pMgr, DWORD dwCOSID)
+void CGObjPC_COSManager::SendRentTime(DWORD dwItemID, DWORD dwCOSID)
 {
     CGObjChar* pObj = CGame::FindObjectByID(dwItemID);
     if (!pObj)
     {
-        // BUG(GS-751): slot 20 is called through the NULL item (access violation).
-        if (!GObj_Cast(pObj)->IsContainerItem())
-            BSAssertFail();
+        BSAssertFail();                         // the item left the world
         return;
     }
     if (!GObj_Cast(pObj)->IsContainerItem())
@@ -847,7 +841,7 @@ void COSItem_SendRentTime(DWORD dwItemID, CGObjPC_COSManager* pMgr, DWORD dwCOSI
     }
     if (pRecord->ID != (int)dwCOSID)
         BSAssertFail();
-    BYTE bySlot = pMgr->m_pOwner->m_Inventory.FindItemSlotFrom((CGItem*)pItem, 13);
+    BYTE bySlot = m_pOwner->m_Inventory.FindItemSlotFrom((CGItem*)pItem, 13);
     if (bySlot == 0xFF)
     {
         BSAssertFail();
@@ -859,7 +853,7 @@ void COSItem_SendRentTime(DWORD dwItemID, CGObjPC_COSManager* pMgr, DWORD dwCOSI
     CTimeSpan span = timeEnd - now;
     BYTE byState = pItem->GetSummonState(pRecord->State);
     // BUILD: the call was lost in restructure R4a (375c825); restored from its parent.
-    pMgr->m_pOwner->SendItemChange((CPCInventory*)&pMgr->m_pOwner->m_Inventory,
+    m_pOwner->SendItemChange(&m_pOwner->m_Inventory,
                                    bySlot, 0xC0, byState, span.m_lSpan);
 }
 
@@ -877,7 +871,7 @@ CGObjCOS* CGObjPC_COSManager::SpawnCOS(const RefObjCommon* pRef, CharData* pData
     void* pAI = GetSingleton_CGameAI()->FindForRef(pRef, 0);
     if (!pAI)
     {
-        pAI = RefDataMap238_Find((BYTE*)GetSingleton_CGameReferenceData() + 0x238, 1001);
+        pAI = GetSingleton_CGameReferenceData()->FindTactics(1001);
     }
     CGameWorldMgr* pWorldMgr = GetSingleton_CGameWorldMgr();
     GOBJ_POSITION worldPos;
@@ -934,6 +928,8 @@ BYTE CGObjPC_COSManager::OnCOSLeave(COSData* pData, BOOL bKeepCOS)
     return 1;
 }
 
+// The entry of a failed release is destroyed (the binary has erased it from its map already and
+// loses it).
 BOOL CGObjPC_COSManager::ReleaseCOSByID(DWORD dwGameID, BOOL bKeepCOS, BYTE byKind,
                                         DWORD dwUnused)
 {
@@ -942,14 +938,20 @@ BOOL CGObjPC_COSManager::ReleaseCOSByID(DWORD dwGameID, BOOL bKeepCOS, BYTE byKi
     {
         COSData* pData = it->second;
         m_mapCart.erase(it);
-        return ReleaseCOS(pData, bKeepCOS, byKind, dwUnused);
+        if (ReleaseCOS(pData, bKeepCOS, byKind, dwUnused))
+            return TRUE;
+        COSData::Destroy(&pData);
+        return FALSE;
     }
     it = m_mapCOS.find(dwGameID);
     if (it != m_mapCOS.end())
     {
         COSData* pData = it->second;
         m_mapCOS.erase(it);
-        return ReleaseCOS(pData, bKeepCOS, byKind, dwUnused);
+        if (ReleaseCOS(pData, bKeepCOS, byKind, dwUnused))
+            return TRUE;
+        COSData::Destroy(&pData);
+        return FALSE;
     }
     return FALSE;
 }
@@ -1332,8 +1334,7 @@ void CGObjPC_COSManager::ShareGoldExp(CGObjChar* pKilled)
             byLevel = GObj_Cast(pKilled)->GetLevel();
         else
             byLevel = pData->m_pCOS->GetLevel();
-        int nExp = *(const int*)(GameReferenceData_GetLevelData(GetSingleton_CGameReferenceData(),
-                                                                 byLevel) + 0x1C);
+        int nExp = *(const int*)(GetSingleton_CGameReferenceData()->GetLevelData(byLevel) + 0x1C);
         if (nExp)
         {
             if (pKilled->m_pLifeState[0x0C] == 2)
@@ -1588,11 +1589,12 @@ WORD CGObjPC_COSManager::ReleaseMercenaries()
             DWORD dwUnused;
             if (!ReleaseCOS(pData, FALSE, 1, (DWORD)&dwUnused))
             {
-                // BUG(GS-752): the entry is not destroyed on this path; the erase below drops it.
+                // The entry is destroyed here (the binary drops it with the erase below).
                 BSAssertFail();
                 LogPrintf(0x2000001, "Release Mercenary failed!! OwnerCharID[%d] MercenaryDBID[%d]",
                           (DWORD)m_pOwner->GetID64(), dwCOSID);
                 pData->m_pCOS->DetachFromOwner();
+                COSData::Destroy(&pData);
             }
             m_mapCOS.erase(it);
             it = itNext;
@@ -1620,9 +1622,8 @@ void CGObjPC_COSManager::ApplyMercenaryGuildBonus()
 // The free functions the earlier parts declared
 
 
-// sub_501AC0 (map in eax, key pushed): MapFindValue of the tactics map (CReferenceData
-// m_mapTactics, +0x238).
-void* RefDataMap238_Find(void* pMap, DWORD dwKey)
+// sub_501AC0 (map in eax, key pushed)
+RefTacticsRow* CReferenceData::FindTactics(DWORD dwTacticsID)
 {
-    return MapFindValue(*static_cast<CReferenceData::RefTacticsMap*>(pMap), dwKey);
+    return MapFindValue(m_mapTactics, dwTacticsID);
 }

@@ -1,4 +1,5 @@
 #include "SR_GameServer/GameSJ_TempleOfSelkisAndNeithGate.h"
+#include "ServerCommon/ReferenceData.h"
 
 #include <string>
 
@@ -10,7 +11,7 @@
 #include "SR_GameServer/GameServerExtern.h"    // GetSingleton_CGameWorldMgr
 #include "SR_GameServer/GameWorld.h"           // CGameWorld::SendToInstance
 #include "SR_GameServer/GameWorldExtern.h"     // GetSingleton_CPublicInstanceWorldMgr
-#include "SR_GameServer/GObj.h"                // GameReferenceData_FindWorldRef
+#include "SR_GameServer/GObj.h"                // CReferenceData::FindWorldRef
 #include "SR_GameServer/PublicInstance.h"      // CPublicInstanceWorldMgr::UnbindWorldLayer
 #include "SR_GameServer/SiegeFortressMgr.h"    // CSiegeFortressMgr::Broadcast
 
@@ -107,7 +108,7 @@ void CGameSJ_TempleOfAnubisAndIsisGate::OnUpdateMsg(CMsg* pMsg, DWORD /*dwArg2*/
 // sub_67B7E0 (chunk 96)
 void CGameSJ_TempleOfAnubisAndIsisGate::OpenGates()
 {
-    GameSJ_OpenTempleGates(&m_Gate, m_by73, 0, this, GameSJ_ScheduleLogLevel());
+    m_Gate.OpenGates(m_by73, 0, this, GameSJ_ScheduleLogLevel());
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -131,7 +132,7 @@ int CGameSJ_TempleOfAnubisAndIsisGate::CloseGates()
     {
         WORD wWorld = m_awWorld[i];
         WORD wLayer = m_awLayer[i];
-        GameReferenceData_FindWorldRef(GetSingleton_CGameReferenceData(), wWorld);
+        GetSingleton_CGameReferenceData()->FindWorldRef(wWorld);
         GetSingleton_CPublicInstanceWorldMgr()->UnbindWorldLayer(wWorld, wLayer);
     }
     std::string strName("Anubis And Isis", 0x0F);

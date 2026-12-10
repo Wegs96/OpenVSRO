@@ -102,7 +102,7 @@ bool CMainWindow::Create(HINSTANCE hInstance, HWND hParent)
     pCounter->nMaxSamples = USERSTAT_MAX_SAMPLES;
     pCounter->dwShardID = 0;
     pCounter->pfnUpdate = UserCounter_Update;
-    AddGraph(USERSTAT_GRAPH_DIVISION, SM_DivisionName(pDivisionList->front()), pCounter);
+    AddGraph(USERSTAT_GRAPH_DIVISION, (pDivisionList->front())->szName, pCounter);
 
     CertShardList* pShardList = g_pSMArch->GetShardList();
     for (CertShardList::iterator it = pShardList->begin(); it != pShardList->end(); ++it)
@@ -112,7 +112,7 @@ bool CMainWindow::Create(HINSTANCE hInstance, HWND hParent)
         pCounter->nMaxSamples = USERSTAT_MAX_SAMPLES;
         pCounter->dwShardID = pShard->wID;
         pCounter->pfnUpdate = UserCounter_Update;
-        AddGraph(USERSTAT_GRAPH_DIVISION + pShard->wID, SM_ShardName(pShard), pCounter);
+        AddGraph(USERSTAT_GRAPH_DIVISION + pShard->wID, pShard->szName, pCounter);
     }
     return true;
 }
@@ -332,12 +332,12 @@ void CMainWindow::DrawLegend(HDC hDC, int nLeft, int /*nTop*/, int /*nRight*/, i
                       pGraph->m_szName);
         else
             sprintf_s(szText, sizeof(szText), "%s", pGraph->m_szName);
-        // BUG(SMCUS-001): the name is passed as the format string.
-        Gdi_TextOutf(hDC, x + 47, y, 0, szText);
+        // The texts go through "%s" (the binary passes them as the format).
+        Gdi_TextOutf(hDC, x + 47, y, 0, "%s", szText);
         SIZE sizeText;
         GetTextExtentPoint32A(hDC, szText, (int)strlen(szText), &sizeText);
         SetTextColor(hDC, m_clrText);
-        Gdi_TextOutf(hDC, sizeText.cx + x + 52, y, 0, s_szNoType);
+        Gdi_TextOutf(hDC, sizeText.cx + x + 52, y, 0, "%s", s_szNoType);
         SIZE sizeType;
         GetTextExtentPoint32A(hDC, s_szNoType, (int)strlen(s_szNoType), &sizeType);
         if (pGraph->m_bVisible)

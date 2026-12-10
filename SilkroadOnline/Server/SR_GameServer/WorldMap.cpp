@@ -80,22 +80,19 @@ BOOL CWorldMap::Create(WORD wWorldID, WORD wMaxCount)
 
 void CWorldMap::Release()
 {
-    if (m_wWorldID == 1)
+    // Only world 1 releases its regions at the navigation data. The binary deletes the regions
+    // of world 1 only and drops those of the other worlds; here every world deletes them.
+    for (RegionMap::iterator it = m_mapRegion.begin(); it != m_mapRegion.end(); ++it)
     {
-        for (RegionMap::iterator it = m_mapRegion.begin(); it != m_mapRegion.end(); ++it)
+        CRegion* pRegion = it->second;
+        if (m_wWorldID == 1 && pRegion->IsActive() == 1)
         {
-            CRegion* pRegion = it->second;
-            if (pRegion->IsActive() == 1)
-            {
-                if (!pRegion->m_pRef)
-                    BSAssertFail();
-                g_pRegionManager->ReleaseRegion(*(const WORD*)pRegion->m_pRef, 0);
-            }
-            delete pRegion;
+            if (!pRegion->m_pRef)
+                BSAssertFail();
+            g_pRegionManager->ReleaseRegion(pRegion->m_pRef->wRegionID, 0);
         }
+        delete pRegion;
     }
-    // BUG(GS-950): only world 1 deletes its regions; the regions of the other worlds are
-    // dropped from the map without being deleted.
     m_mapRegion.clear();
 }
 
@@ -266,7 +263,7 @@ BOOL CWorldMap::AssignClimates()
         if ((DWORD)pRegion->m_nType > 1 || !pRegion->IsActive())
             continue;
 
-        const RefRegionRow* pRef = (const RefRegionRow*)pRegion->m_pRef;
+        const RefRegionRow* pRef = pRegion->m_pRef;
         DWORD dwClimateID;
         if (pRef && pRef->pClimate)
         {
@@ -284,7 +281,7 @@ BOOL CWorldMap::AssignClimates()
             if (!pRegion->m_pRef)
                 BSAssertFail();
             LogPrintf(0x2000000, "Region has no assigned RefClimate! REGIONID[%d]",
-                      *(const WORD*)pRegion->m_pRef);
+                      pRegion->m_pRef->wRegionID);
             return 0;
         }
         m_mapClimate[dwClimateID].push_back(pRegion);

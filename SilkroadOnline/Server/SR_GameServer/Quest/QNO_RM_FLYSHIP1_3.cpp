@@ -6,7 +6,7 @@
 #include <string>
 
 #include "BSLib/BSDebug.h"
-#include "SR_GameServer/GameExtern.h"           // GameReferenceData_FindObjByCodeName
+#include "SR_GameServer/GameExtern.h"           // CReferenceData::FindObjByCodeName
 #include "SR_GameServer/GObj.h"
 #include "SR_GameServer/GObjPC.h"
 #include "SR_GameServer/QuestGameServer.h"
@@ -116,9 +116,8 @@ int CQNO_RM_FLYSHIP1_3::OnEvent14(IGObj* pPlayer, int nEvent, int nKind, IGObj* 
         SendFlyshipMessage(pPlayer, "SN_TALK_QNO_RM_FLYSHIP1_3_10");
         if (!pPlayer->SearchHaveCatchMob(m_pCatchMonster->m_dwRefObjID))
         {
-            // BUG(GS-2464): the code name is formatted with %d (as GS-2463).
             g_pEventGameServer->Log(0x2000000,
-                                    "fail pay quest. because don`t have Catch Mob : %d[%d] - >%s",
+                                    "fail pay quest. because don`t have Catch Mob : %s[%d] - >%s",
                                     m_strCodeName.c_str(), m_dwID, pPlayer->GetCharName());
         }
         pPlayer->DeleteCatchCOS(m_pCatchMonster->m_dwRefObjID);
@@ -267,17 +266,16 @@ int CQNO_RM_FLYSHIP1_3::OnEvent01(IGObj* pNPC, int nEvent, int nKind, IGObj* pPl
         sBasicQuestData* pPayData = FlyshipQuestData(pPlayer, m_dwID);
         if (!pPayData)
         {
-            // BUG(GS-2464): the code name is formatted with %d (as GS-2463).
             g_pEventGameServer->Log(0x2000000,
-                                    "fail pay quest. because don`t have QuestData : %d[%d] - >%s",
+                                    "fail pay quest. because don`t have QuestData : %s[%d] - >%s",
                                     m_strCodeName.c_str(), m_dwID, pPlayer->GetCharName());
             break;
         }
         if (!pPlayer->SearchHaveCatchMob(m_pCatchMonster->m_dwRefObjID))
         {
-            // BUG(GS-2464): the code name is formatted with %d (as GS-2463). The menu stays.
+            // The menu stays.
             g_pEventGameServer->Log(0x2000000,
-                                    "fail pay quest. because don`t have Catch Mob : %d[%d] - >%s",
+                                    "fail pay quest. because don`t have Catch Mob : %s[%d] - >%s",
                                     m_strCodeName.c_str(), m_dwID, pPlayer->GetCharName());
             return 0;
         }
@@ -332,8 +330,7 @@ int CQNO_RM_FLYSHIP1_3::CheckRaise(DWORD dwPlayer, DWORD dwItem)
     }
     if (pPlayer->GetQuestStatus(m_dwID) != 7 && pPlayer->GetQuestStatus(m_dwID) != 1)
         return 0;
-    const BYTE* pRefMob = GameReferenceData_FindObjByCodeName(GetSingleton_CGameReferenceData(),
-                                                              std::string(s_pszFlyshipMob));
+    const BYTE* pRefMob = GetSingleton_CGameReferenceData()->FindObjByCodeName(std::string(s_pszFlyshipMob));
     if (!pRefMob)
     {
         BSAssertFail();

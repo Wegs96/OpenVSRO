@@ -22,7 +22,7 @@ GSTORAGEOP_IMPLEMENT_POOL(CGPCInventoryOP)
 // item cannot drop) a random occupied bag slot. 0xFF when nothing can drop.
 BYTE CGPCInventoryOP::RandomSelectNonEmptySlotForDeathPenalty(CGStorage* pStorage, DWORD dwArg)
 {
-    std::vector<CGItem*>& vecSlots = GStorage_GetSlots(pStorage);
+    std::vector<CGItem*>& vecSlots = pStorage->GetSlots();
     int nSlot;
     if ((int)dwArg > 0)
     {
@@ -57,13 +57,13 @@ BYTE CGPCInventoryOP::RandomSelectNonEmptySlotForDeathPenalty(CGStorage* pStorag
 // sub_4BC070
 BOOL CGPCInventoryOP::CanStoreThisItem(CGStorage* pStorage, CGItem* pItem)
 {
-    return GStorageOP_CanStoreNonSpecialty(pItem);
+    return CanStoreNonSpecialty(pItem);
 }
 
 // CGPCInventoryOP::vf31 (0x4BB3E0)
 void CGPCInventoryOP::RefreshEquipParamEntryForPC(CGStorage* pStorage, DWORD dwArg)
 {
-    GStorageOP_RefreshEquipParamEntry(pStorage, dwArg, GSTORAGEOP_EQUIP_SLOTS, false);
+    pStorage->RefreshEquipParamEntry(dwArg, GSTORAGEOP_EQUIP_SLOTS, false);
 }
 
 // CGPCInventoryOP::vf33 (0x4BB020): every item of the equipment slots is checked; the first
@@ -72,7 +72,7 @@ BOOL CGPCInventoryOP::CheckEquipsetIntegrity(CGStorage* pStorage)
 {
     if (!pStorage->GetOwner() || pStorage->GetType() == -1)
         return 0;
-    std::vector<CGItem*>& vecSlots = GStorage_GetSlots(pStorage);
+    std::vector<CGItem*>& vecSlots = pStorage->GetSlots();
     for (int i = 0; i < GSTORAGEOP_EQUIP_SLOTS; ++i)
     {
         CGItem* pItem = vecSlots.at(i);
@@ -85,7 +85,7 @@ BOOL CGPCInventoryOP::CheckEquipsetIntegrity(CGStorage* pStorage)
             if (pObj->IsBullet() == 1 && i == 7)
                 continue;
             BSAssertFail();
-            GStorageOP_LogIntegrity(
+            LogIntegrity(
                 "Item is neither Equip nor Bullet! [Char: %s, Slot: %d, Item: %s]",
                 pObj->GetCodeName(), i, pOwner);
             return 0;
@@ -98,28 +98,28 @@ BOOL CGPCInventoryOP::CheckEquipsetIntegrity(CGStorage* pStorage)
                 static_cast<const RefObjItem*>(pItem->GetRecord()->m_pRefObj)->ReqGender != 2)
             {
                 BSAssertFail();
-                GStorageOP_LogIntegrity("What ther hell!! Equiped wrong sexual Item (ri-soo?)!! "
-                                        "[Char: %s, Slot: %d, Item: %s]",
-                                        pObj->GetCodeName(), i, pOwner);
+                LogIntegrity("What ther hell!! Equiped wrong sexual Item (ri-soo?)!! "
+                             "[Char: %s, Slot: %d, Item: %s]",
+                             pObj->GetCodeName(), i, pOwner);
                 return 0;
             }
         }
         if (pObj->IsAvatarItem() == 1)
         {
             BSAssertFail();
-            GStorageOP_LogIntegrity(
+            LogIntegrity(
                 "What ther hell!! Equiped Avatar Item!! [Char: %s, Slot: %d, Item: %s]",
                 pObj->GetCodeName(), i, pOwner);
             return 0;
         }
         CInstanceItem* pRecord = pItem->GetRecord();
-        const RefObjCommon* pRefObj = (const RefObjCommon*)(const BYTE*)((CReferenceData*)((GetSingleton_CGameReferenceData())))->FindRefObj(pRecord->RefItemID);
+        const RefObjCommon* pRefObj = (const RefObjCommon*)(const BYTE*)GetSingleton_CGameReferenceData()->FindRefObj(pRecord->RefItemID);
         if (pRecord->m_pRefObj != pRefObj)
         {
             BSAssertFail();
-            GStorageOP_LogIntegrity("What the hell! RefObject Pointer is different each other!!! "
-                                    "[Char: %s, Slot: %d, Item: %s]",
-                                    pObj->GetCodeName(), i, pOwner);
+            LogIntegrity("What the hell! RefObject Pointer is different each other!!! "
+                         "[Char: %s, Slot: %d, Item: %s]",
+                         pObj->GetCodeName(), i, pOwner);
             return 0;
         }
         if (!pRefObj)
@@ -128,26 +128,26 @@ BOOL CGPCInventoryOP::CheckEquipsetIntegrity(CGStorage* pStorage)
         if (!RefTypeID_Is(wTypeID, 0, 3, 1) && !TypeID_Is3_3_4(&wTypeID))
         {
             BSAssertFail();
-            GStorageOP_LogIntegrity("Neither Equip nor Bullet is set!! (we checked validity..)"
-                                    "[Char: %s, Slot: %d, Item: %s]",
-                                    pRefObj->CodeName128.c_str(), i, pOwner);
+            LogIntegrity("Neither Equip nor Bullet is set!! (we checked validity..)"
+                         "[Char: %s, Slot: %d, Item: %s]",
+                         pRefObj->CodeName128.c_str(), i, pOwner);
             return 0;
         }
         wTypeID = pRefObj->TypeID;
         if (RefObjTID_IsItemEtcType13(wTypeID) == 1)
         {
             BSAssertFail();
-            GStorageOP_LogIntegrity("Equiped Avatar Item!! (we checked validity..)"
-                                    "[Char: %s, Slot: %d, Item: %s]",
-                                    pRefObj->CodeName128.c_str(), i, pOwner);
+            LogIntegrity("Equiped Avatar Item!! (we checked validity..)"
+                         "[Char: %s, Slot: %d, Item: %s]",
+                         pRefObj->CodeName128.c_str(), i, pOwner);
             return 0;
         }
         if (pItem->CheckEquipSlot((CGObjPC*)pOwner, (BYTE)i) == 0x180E)
         {
             BSAssertFail();
-            GStorageOP_LogIntegrity("Equiped already but CanBeEquipedAt() failed!! !"
-                                    "[Char: %s, Slot: %d, Item: %s]",
-                                    pObj->GetCodeName(), i, pOwner);
+            LogIntegrity("Equiped already but CanBeEquipedAt() failed!! !"
+                         "[Char: %s, Slot: %d, Item: %s]",
+                         pObj->GetCodeName(), i, pOwner);
             return 0;
         }
         if (pItem->GetRecord()->OptLevel > 0xFA)
@@ -167,7 +167,7 @@ BOOL CGPCInventoryOP::CheckEquipsetIntegrity(CGStorage* pStorage)
 // CGPCInventoryOP::vf39 (0x4BB580)
 BOOL CGPCInventoryOP::AttachLinkedStorageToItem(CGStorage* pStorage, DWORD dwArg)
 {
-    return GStorageOP_AttachLinkedStorages(pStorage, (PCData*)dwArg, 13);
+    return pStorage->AttachLinkedStorages((PCData*)dwArg, 13);
 }
 
 // CGPCInventoryOP::vf42 (0x4BB680): the equipped set items of the set get the OptLevel and
@@ -199,5 +199,5 @@ void CGPCInventoryOP::ApplySetItemOptLevel2ThisGroup(CGStorage* pStorage, DWORD 
 // CGPCInventoryOP::vf43 (0x4BB730)
 void CGPCInventoryOP::UpdateRentItemInEquipSlot(CGStorage* pStorage)
 {
-    GStorageOP_UpdateRentItems(pStorage, GSTORAGEOP_EQUIP_SLOTS);
+    pStorage->UpdateRentItems(GSTORAGEOP_EQUIP_SLOTS);
 }

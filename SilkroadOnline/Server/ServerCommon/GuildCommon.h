@@ -25,21 +25,8 @@
 class CUser;
 class CVote;
 
-// GuildMemberRecord_WriteToMsg (0x43f610): CharID, name, class, level, donation, permission,
-// contribution, war kills / deaths, nickname, RefObjID, siege authority.
-void GuildMemberRecord_WriteToMsg(CMsg* pMsg, const CInstanceGuildMember* pRecord);
-// GuildMemberRecord_Serialize (0x445b90): the same fields into a byte stream.
-void GuildMemberRecord_Serialize(const CInstanceGuildMember* pRecord, CByteStream* pStream);
-// GuildWarRecord::SetSlotValue (game server 0x5CF790, SR_ShardManager 0x4359d0): PointGain[nIndex]
-// (asserts for an index above 1).
-void GuildWarRecord_SetPointGain(CInstanceGuildWar* pWar, DWORD nIndex, int nValue);
-// GuildRecord_Serialize (0x445ca0) / GuildRecord_WriteToMsg (0x445db0): the fields selected by
-// bFlag: 1 ID, 2 name, 4 level, 8 gathered SP, 0x10 notice title and text, 0x20 current crest
-// revision, 0x40 mercenary abilities.
-void GuildRecord_Serialize(CByteStream* pStream, const CInstanceGuild* pRecord, BYTE bFlag);
-void GuildRecord_WriteToMsg(CMsg* pMsg, const CInstanceGuild* pRecord, BYTE bFlag);
-// GuildGPHistory_WriteToMsg (0x43fa00): ID, guild ID, time (time_t), name, GP, reason.
-void GuildGPHistory_WriteToMsg(const CInstanceGPHistory* pRecord, CMsg* pMsg);
+// The record writers (CInstanceGuildMember / CInstanceGuild / CInstanceGPHistory::WriteToMsg and
+// Serialize, CInstanceGuildWar::SetPointGain) are defined in GuildCommon.cpp.
 
 // One guild member (0x14 bytes, pooled; RTTI GuildMember).
 struct GuildMember
@@ -265,10 +252,10 @@ public:
     void PopGPHistory(BYTE bCount);
     // CGuildCommon::WriteLastGPHistory (0x441030): the newest entry, nothing when empty.
     void WriteLastGPHistory(CMsg* pMsg);
-    // Game server only (SR_GameServer\Guild.cpp; the entries are written by its
-    // GuildGPHistory_WriteToMsgShort): sub_5D1560 (guild in eax, packet pushed; the 0xB0F6 guild
+    // Game server only (SR_GameServer\Guild.cpp; the entries are written by
+    // CInstanceGPHistory::WriteToMsgShort): sub_5D1560 (guild in eax, packet pushed; the 0xB0F6 guild
     // info answer, the siege code 0x62FE1E): the entry count (BYTE), then every entry from the
-    // oldest. The callers ignore eax.
+    // oldest.
     void WriteGPHistoryList(CMsg* pMsg);
 
 public:
@@ -402,8 +389,7 @@ public:
     void WriteGuildNames(CMsg* pMsg);
     // sub_5B8EB0 (packet in ebx, alliance in edi; CGObjPC::OnTownGuardCreated, sub_5C4550,
     // sub_5C8D40): the ID, the current crest revision, the master guild ID, the guild count,
-    // then slot 6 (WriteInfo, mask 0xFF) of every guild of the slots that is found. eax: a
-    // leftover; the callers ignore it.
+    // then slot 6 (WriteInfo, mask 0xFF) of every guild of the slots that is found.
     void WriteToMsg(CMsg* pMsg);
     // sub_5B9080 (__stdcall alliance, type, name, text; sub_5CA040): CGuild::SendChatToLocal
     // of every guild.
@@ -465,8 +451,10 @@ public:
     virtual CAlliance* AddAlliance(CInstanceAlliedClan* pRecord);           // 8
     // CGuildMgrCommon::vf09 (0x442030): NULL for ID 0 or an unknown alliance.
     virtual CAlliance* FindAlliance(DWORD dwAllianceID);                    // 9
-    // CGuildMgrCommon::vf10 (0x4420f0, GuildCommonShard.cpp): releases the record and erases.
-    virtual BOOL RemoveAlliance(DWORD dwAllianceID);                        // 10
+    // CGuildMgrCommon::vf10 (0x4420f0, GuildCommonShard.cpp): releases the record and erases;
+    // nothing for an unknown alliance. The binaries return al (0 then, else 1), which no caller
+    // reads (DisbandUnion / DisbandAlliance).
+    virtual void RemoveAlliance(DWORD dwAllianceID);                        // 10
     // CGuildMgrCommon::vf11 (0x442090): the alliance has the guild (FALSE when unknown).
     virtual BOOL AllianceHasGuild(DWORD dwAllianceID, DWORD dwGuildID);    // 11
 

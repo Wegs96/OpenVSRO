@@ -11,20 +11,18 @@
 #include "SR_GameServer/GObjFactory.h"
 #include "SR_GameServer/GObjPoolT.h"
 #include "SR_GameServer/GSkillObject.h"
+#include "SR_GameServer/SkillData.h"            // Skill::sSkillActor::End
 #include "SR_GameServer/Transaction.h"
 
 CChunkAllocatorST<CGItemMonsterCapsule> CGItemMonsterCapsule::s_Pool(NULL, 0, 500,
                                                                      "CGItemMonsterCapsule");
 
-// sub_495690 (reference data in eax, code name in edi; the capsule, CGObjPC slots 200 / 204, the
-// battle arena and the world events): the skill of the code name (+0x894), NULL without one.
-const RefSkill* GameReferenceData_FindSkillByCodeName(CGameReferenceData* pRef,
-                                                      const std::string& strCodeName)
+// sub_495690 (the capsule, CGObjPC slots 200 / 204, the battle arena and the world events): the
+// skill of the code name, NULL without one.
+const RefSkill* CReferenceData::FindSkillByCodeName(const std::string& strCodeName)
 {
-    typedef std::map<std::string, RefSkill*> RefSkillByCodeNameMap;
-    RefSkillByCodeNameMap& map = *(RefSkillByCodeNameMap*)((BYTE*)pRef + 0x894);
-    RefSkillByCodeNameMap::iterator it = map.find(strCodeName);
-    if (it == map.end())
+    RefSkillByCodeNameMap::iterator it = m_mapSkillByCodeName.find(strCodeName);
+    if (it == m_mapSkillByCodeName.end())
         return NULL;
     return it->second;
 }
@@ -98,7 +96,7 @@ void CGItemMonsterCapsule::UseSummonOrScroll(CMsg* pMsg, WORD* pwResult, DWORD n
     }
     if (!g_pGameReferenceData)
         BSAssertFail();
-    const RefSkill* pSkill = GameReferenceData_FindSkillByCodeName(g_pGameReferenceData, strCode);
+    const RefSkill* pSkill = g_pGameReferenceData->FindSkillByCodeName(strCode);
     if (!pSkill)
     {
         *pwResult = 2;
@@ -107,14 +105,14 @@ void CGItemMonsterCapsule::UseSummonOrScroll(CMsg* pMsg, WORD* pwResult, DWORD n
     int nData = GetRecord()->Data;
     __int64 nSerial = GetSerial();
     CGCharSkillBlock& block = ((CGObjChar*)m_pOwner)->m_SkillBlock;
-    if (!block.UseSkill(reinterpret_cast<const CSkillData*>(pSkill), nSerial, nData))
+    if (!block.UseSkill(pSkill, nSerial, nData))
     {
         *pwResult = 5;
         return;
     }
-    // sub_59EFF0 (Buff_End, GSkillObject.h) with 0 on the object at +0xC1C of the player.
-    void* pC1C = *(void**)((BYTE*)m_pOwner + 0xC1C);
-    if (pC1C)
-        Buff_End(pC1C, 0);
+    // The hide buff of the player ends.
+    Skill::sSkillActor* pHideBuff = block.m_pHideBuff;
+    if (pHideBuff)
+        pHideBuff->End(0);
     *pwResult = 1;
 }

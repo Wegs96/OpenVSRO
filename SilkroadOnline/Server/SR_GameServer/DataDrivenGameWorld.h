@@ -22,8 +22,8 @@ class CDataDrivenGameWorld : public CGameWorld
 {
 public:
     // The objects a layer spawned (by layer ID). The vectors come from operator new in
-    // AddLayerObject and are never deleted (BUG(GS-3350)): ReleaseLayerObjects empties them
-    // and drops them with their map entries, the destructor only frees the map.
+    // AddLayerObject; ReleaseLayerObjects empties and deletes them with their map entries, the
+    // destructor only frees the map.
     typedef std::map<WORD, std::vector<CGObj*>*> LayerObjectMap;
 
     // CDataDrivenGameWorld::ctor (0x608370): the base, the map (cleared once more), the
@@ -35,15 +35,14 @@ public:
     virtual ~CDataDrivenGameWorld();                                                // 0
 
     // CDataDrivenGameWorld::vf04 (0x6098E0): CGameWorld::Release, then ReleaseLayerObjects.
-    // eax: the leftover of the map clear (a pointer; the callers ignore it), 0 here.
-    virtual int Release();                                                          // 4
+    virtual void Release();                                                         // 4
     // CDataDrivenGameWorld::vf06 (0x609900): without PARTYMONSTER_SPAWN a party monster kind
     // (high nibble 1 of the spawn kind byte) becomes kind 0; then CGameWorld::SpawnObject.
     virtual void* SpawnObject(DWORD dwWorldRegion, int nOwner, const BYTE* pRefObj, int nArg6,
                               int nAI, GOBJ_PLACE* pPlace, float fAngle, DWORD dwFlags,
                               int nArg11, float f3);                                // 6
     // CDataDrivenGameWorld::vf10 (0x609810): the world ID asserted, then CGameWorld::Slot10.
-    virtual int Slot10(const WORD* pwWorldID, WORD wKind, DWORD a3, DWORD a4);      // 10
+    virtual int Slot10(const WORD* pwWorldID, WORD wKind, DWORD dwArg1, DWORD dwArg2);      // 10
     // CDataDrivenGameWorld::vf14 (0x60A070, chunk 107).
     virtual BYTE OnObjectEnter(WORD wLayerID, CGObj* pObj);                         // 14
     // CDataDrivenGameWorld::vf15 (0x60A190): CGameWorld::OnPCLeave; a player leaving (result 1)
@@ -57,11 +56,11 @@ public:
     // CGameWorld::CloseLayer.
     virtual BYTE CloseLayer(WORD wLayerID);                                         // 17
     // CDataDrivenGameWorld::vf19 (0x608320): INS_SIEGE_DUNGEON (the world's code name).
-    virtual int Slot19();                                                           // 19
+    virtual int IsSiegeDungeon();                                                   // 19
     // CDataDrivenGameWorld::vf20 (0x609C30): CGameWorld::CheckEnter, then the entry limits of
     // the parameters (16 LIMIT, 19 party, 23 / 22 job suit, 20 level, 27 / 26 riding, 25 / 24
     // cart, 29 / 28 free battle team, 21 temple association rates, 31 group cool time, 32 / 33
-    // stall / trade state); 1 when all pass. See BUG(GS-2192).
+    // stall / trade state); 1 when all pass. Without a suit the temple rate checks are skipped.
     virtual DWORD CheckEnter(CGObjPC* pPC, WORD wLayerID);                          // 20
     // CDataDrivenGameWorld::vf21 (0x60A230): slot 20 with layer 0 is 1; else FALSE with 0x18F5
     // in the low WORD of *pdwResult.
@@ -77,30 +76,31 @@ public:
     // ASSIGNED, 3 without. 2 (asserted) when the record's world is unknown.
     virtual BYTE GetEntryKind(CGObjPC* pPC, DWORD* pdwInstance);                    // 27
     // CDataDrivenGameWorld::vf28 (0x608330): GAMEWORLD_ENTRY_UNTOUCHABLE_TIME.
-    virtual float Slot28();                                                         // 28
+    virtual float GetEntryUntouchableTime();                                        // 28
     // CDataDrivenGameWorld::vf29 (0x608340): MAX_SQUAD_MEMBER_COUNT.
     virtual DWORD GetSquadMax();                                                    // 29
-    // CDataDrivenGameWorld::vf47 (0x609760): see BUG(GS-2191).
+    // CDataDrivenGameWorld::vf47 (0x609760): 1 when the layer of the pair exists; 0 (logged and
+    // asserted) without the world, its reference or the layer.
     virtual BYTE CheckWorldLayer(const WORD* pwWorldLayer);                         // 47
     // CDataDrivenGameWorld::vf48 (0x60A360): ENTER_LIMIT_CONDITION_RIDE_COS_NOT_RIDING is not
     // 1.
-    virtual int Slot48();                                                           // 48
+    virtual int IsCosRidingAllowed();                                               // 48
     // Slot 49 (0x60AAF0, IDA "UMSSchedulerProxy::GetTransferListEvent"): the DWORD +0xE0
     // (USER_COUNTING_ON_TEMPLE_ASSOCIATION).
-    virtual int Slot49();                                                           // 49
+    virtual int IsUserCountingOnTemple();                                           // 49
     // CDataDrivenGameWorld::vf50 (0x60AB00): with FAILED_ENTER_WORLD_TO_SPECIAL_TARGET_SWITCH
     // the special target of the player's job (none / thief: the thief target; trader /
     // hunter: the merchant hunter target); 1, else 0.
     virtual int GetEntryPoint(CGObjPC* pPC, WORD* pwWorldID, GOBJ_ENTRY_POINT* pPoint); // 50
     // CDataDrivenGameWorld::vf52 (0x608350): CONTROL_NOTIFY_SPAWN_UNIQUE_MONSTER_MSG.
-    virtual int Slot52();                                                           // 52
+    virtual int IsUniqueSpawnMsgControlled();                                       // 52
     // CDataDrivenGameWorld::vf53 (0x608360): DO_NOT_SPAWN_MONSTER_OVER_MAX_SERVICE_LEVEL (the
     // BYTE, zero-extended).
-    virtual int Slot53();                                                           // 53
+    virtual int IsNoSpawnOverMaxLevel();                                            // 53
     // CDataDrivenGameWorld::vf54 (0x60A740): *pdwInstance (low WORD) 1; with ENTER_LIMIT_
     // CONDITION_PARTY the master enters (0), another member follows the master into its layer
-    // (18 when the master is in another world); 2 without the party or a member. See
-    // BUG(GS-2193).
+    // (18 when the master is in another world or in none this server has); 2 without the party
+    // or a member.
     virtual WORD CreateRelayEntry(CGObjPC* pPC, DWORD* pdwInstance);                // 54
     // CDataDrivenGameWorld::vf55 (0x608630): the parameters of the world's reference (its
     // ConfigGroupCodeName128 group): the flags above, the level limits, the special targets,
@@ -116,14 +116,13 @@ public:
     virtual int SpawnWorldNPCs(const DWORD* pdwWorldLayer, const std::string* pstrCodeName); // 57
 
     // sub_60A260 (__thiscall; layer, object pushed; CWicket::vf10 kind 9): the object goes to
-    // the vector of the layer; a layer without one gets a new vector (operator new). eax: the
-    // insert's / push_back's leftover (the caller ignores it).
+    // the vector of the layer; a layer without one gets a new vector (operator new).
     void AddLayerObject(WORD wLayerID, CGObj* pObj);
     // sub_60A470 (world in eax; slot 4): every object of every layer gets SetLifeState(3, 255,
-    // 0), its vector is emptied and the map cleared.
+    // 0), its vector is emptied and deleted and the map cleared.
     void ReleaseLayerObjects();
-    // sub_60A370 (world in eax, layer pushed; slot 17): the same for one layer (its map entry
-    // erased).
+    // sub_60A370 (world in eax, layer pushed; slot 17): the same for one layer (its vector
+    // deleted, its map entry erased).
     void ReleaseLayerObjects(WORD wLayerID);
     // sub_60A7F0 (player in esi; world, result pushed; slot 26): the party entry; see the
     // definition. 1, 15 (a new layer requested), 18, 2 or CreateInstanceWorld's result.

@@ -73,6 +73,20 @@ static void InitQuery(CDBQuery* pQuery)
     pQuery->m_nSession = 1;
 }
 
+// The text with its quotes doubled, for a '%s' of a statement (the original puts the texts of
+// the console requests in as they are).
+static std::string SqlQuoted(const std::string& str)
+{
+    std::string strOut;
+    for (std::string::size_type i = 0; i < str.size(); ++i)
+    {
+        if (str[i] == '\'')
+            strOut += '\'';
+        strOut += str[i];
+    }
+    return strOut;
+}
+
 // ---------------------------------------------------------------------------------------------
 // 0x7001: login {string ID, string password, string key, DWORD version}. Answer (massive)
 // 0xB001 {1, security, division, certification data} or {2, error}: 1 wrong version, 2 refused,
@@ -114,9 +128,9 @@ void CServiceManagerProcess::OnMsg_7001(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
     }
     else
     {
-        // BUG(GM-002): the row is not initialised; when the query finds no row the stale stack
-        // decides the login.
+        // Cleared: without a row the nID stays 0 and the login is refused.
         SM_CERTIFY_ROW row;
+        memset(&row, 0, sizeof(row));
         CDBQuery query;
         query.m_pSession = g_pDefaultDBSession;
         query.m_pBuffer = (BYTE*)&row;
@@ -129,12 +143,16 @@ void CServiceManagerProcess::OnMsg_7001(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
         if (byDivision == 20 || byDivision == 29)
         {
             nResult = query.ExecuteFormat("exec _CertifyUser_For_SMC '%s','%s','%s'",
-                                          strID.c_str(), strPassword.c_str(), strKey.c_str());
+                                          SqlQuoted(strID).c_str(),
+                                          SqlQuoted(strPassword).c_str(),
+                                          SqlQuoted(strKey).c_str());
         }
         else
         {
-            nResult = query.ExecuteFormat("exec _CertifyUser '%s','%s','%s'", strID.c_str(),
-                                          strPassword.c_str(), strKey.c_str());
+            nResult = query.ExecuteFormat("exec _CertifyUser '%s','%s','%s'",
+                                          SqlQuoted(strID).c_str(),
+                                          SqlQuoted(strPassword).c_str(),
+                                          SqlQuoted(strKey).c_str());
         }
         if (nResult < 0)
         {
@@ -265,11 +283,11 @@ void CServiceManagerProcess::OnMsg_7201(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
     if (!RelayMsgToBody_6008(TaskProcess(m_pTask), pRelay, pUser->wAgentBodyID, 0, 0,
                              (DWORD)pParam))
     {
-        // BUG(GM-001): the context of the failed relay is not released.
         CMsg* pReply = NewMsg(0xB201);
         WriteByte(pReply, 2);
         WriteByte(pReply, 2);
         SendAndRelease(pMsg->m_dwSessionID, pReply);
+        pParam->Release();
     }
 }
 
@@ -418,7 +436,7 @@ void CServiceManagerProcess::OnMsg_7300(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
     InitQuery(&query);
     CMsg* pReply = NewMsg(0xB300);
     int nResult = query.ExecuteFormat("insert _SecurityDescription values( '%s', '%s')",
-                                      strName.c_str(), strDesc.c_str());
+                                      SqlQuoted(strName).c_str(), SqlQuoted(strDesc).c_str());
     AnswerSecurityQuery(this, pMsg, pReply, nResult);
 }
 
@@ -451,7 +469,7 @@ void CServiceManagerProcess::OnMsg_7302(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
     InitQuery(&query);
     CMsg* pReply = NewMsg(0xB302);
     int nResult = query.ExecuteFormat("insert _SecurityDescriptionGroup values( '%s', '%s')",
-                                      strName.c_str(), strDesc.c_str());
+                                      SqlQuoted(strName).c_str(), SqlQuoted(strDesc).c_str());
     AnswerSecurityQuery(this, pMsg, pReply, nResult);
 }
 
@@ -464,7 +482,7 @@ void CServiceManagerProcess::OnMsg_7303(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
     {
         // The name is passed for "%d" (the log shows its address).
         WriteLog(pMsg->m_dwSessionID, 12,
-                 "Delete Security Description Group REQ : ID[%d] Name[%d]", byID, pGroup->ab1);
+                 "Delete Security Description Group REQ : ID[%d] Name[%d]", byID, pGroup->szName);
     }
     CDBQuery query;
     InitQuery(&query);
@@ -520,7 +538,8 @@ void CServiceManagerProcess::OnMsg_7307(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
     InitQuery(&query);
     CMsg* pReply = NewMsg(0xB307);
     int nResult = query.ExecuteFormat(
-        "update _SecurityDescription set szDesc = '%s' where nID = %d", strDesc.c_str(), dwID);
+        "update _SecurityDescription set szDesc = '%s' where nID = %d",
+        SqlQuoted(strDesc).c_str(), dwID);
     AnswerSecurityQuery(this, pMsg, pReply, nResult);
 }
 
@@ -575,9 +594,11 @@ void CServiceManagerProcess::OnMsg_7401(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
     CopyUserFields(&fields, &rec);
     CMsg* pReply = NewMsg(0xB401);
     int nResult = query.ExecuteFormat(
-        "exec _AddUser '%s','%s','%s','%s','%s','%s','%s',%d,%d,'%s'", rec.szUserID,
-        fields.szPassword, rec.szName, fields.szA, fields.szB, rec.szC, rec.szD, rec.by1F4,
-        rec.by1F5, rec.sz1F6);
+        "exec _AddUser '%s','%s','%s','%s','%s','%s','%s',%d,%d,'%s'",
+        SqlQuoted(rec.szUserID).c_str(), SqlQuoted(fields.szPassword).c_str(),
+        SqlQuoted(rec.szName).c_str(), SqlQuoted(fields.szA).c_str(),
+        SqlQuoted(fields.szB).c_str(), SqlQuoted(rec.szC).c_str(), SqlQuoted(rec.szD).c_str(),
+        rec.by1F4, rec.by1F5, SqlQuoted(rec.sz1F6).c_str());
     AnswerUserQuery(pMsg, pReply, nResult);
 }
 
@@ -607,8 +628,10 @@ void CServiceManagerProcess::OnMsg_7403(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
     CMsg* pReply = NewMsg(0xB403);
     int nResult = query.ExecuteFormat(
         "exec _EditUser %d,'%s','%s','%s','%s','%s','%s',%d,%d,'%s'", rec.dwID,
-        fields.szPassword, rec.szName, fields.szA, fields.szB, rec.szC, rec.szD, rec.by1F4,
-        rec.by1F5, rec.sz1F6);
+        SqlQuoted(fields.szPassword).c_str(), SqlQuoted(rec.szName).c_str(),
+        SqlQuoted(fields.szA).c_str(), SqlQuoted(fields.szB).c_str(),
+        SqlQuoted(rec.szC).c_str(), SqlQuoted(rec.szD).c_str(), rec.by1F4, rec.by1F5,
+        SqlQuoted(rec.sz1F6).c_str());
     AnswerUserQuery(pMsg, pReply, nResult);
 }
 
@@ -747,6 +770,14 @@ void CServiceManagerProcess::OnMsg_7411(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
     query.m_nSession = 1;
     query.m_dwParam = (DWORD)pReply;
     query.m_pTrigger = &trigger;
+    // The account name goes into the SQL text with its quotes doubled.
+    std::string strSqlID;
+    for (std::string::size_type i = 0; i < strID.size(); ++i)
+    {
+        if (strID[i] == '\'')
+            strSqlID += '\'';
+        strSqlID += strID[i];
+    }
     char szQuery[0xC00];
     switch (g_pSelfBody->pDivision->byID)
     {
@@ -756,26 +787,26 @@ void CServiceManagerProcess::OnMsg_7411(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
         strID.find("#$", 0, 2);
         StringCchPrintfA(szQuery, 0xC00,
                          "select sr_code from sr_member1 with (nolock) where sr_id = '%s'",
-                         strID.c_str());
+                         strSqlID.c_str());
         break;
     case 4:
         StringCchPrintfA(szQuery, 0xC00,
                          "select nID from sr_member1 with (nolock) where sr_id = '%s'",
-                         strID.c_str());
+                         strSqlID.c_str());
         break;
     case 18:
         StringCchPrintfA(szQuery, 0xC00,
                          "select nID from _User with (nolock) where szUserID = '%s'",
-                         strID.c_str());
+                         strSqlID.c_str());
         break;
     default:
         StringCchPrintfA(szQuery, 0xC00,
                          "select JID from TB_User with (nolock) where strUserID = '%s'",
-                         strID.c_str());
+                         strSqlID.c_str());
         break;
     }
-    // BUG(GM-003): the formatted query is used as the format string of the query.
-    if (query.ExecuteFormat(szQuery) < 0)
+    // The formatted text is executed as it is (not as a format a second time).
+    if (query.ExecuteFormat("%s", szQuery) < 0)
     {
         WriteByte(pReply, 2);
         WriteByte(pReply, 0);
@@ -844,10 +875,9 @@ void CServiceManagerProcess::OnMsg_4023(CMsg*, DWORD, DWORD, CMassiveMsg* pMassi
     pParam->wBodyID = wBodyID;
     if (!RelayMassiveMsgToBody_6008(pRelay, TaskProcess(m_pTask), wBodyID, 0, 0, (DWORD)pParam))
     {
-        // BUG(GM-004): the answer is sent but not released.
         CMsg* pReply = NewMsg(0x8023);
         WriteByte(pReply, 0);
-        g_pBSNet->SendMsg(pMassive->m_dw36, pReply);
+        SendAndRelease(pMassive->m_dw36, pReply);
         pParam->Release();
     }
 }
@@ -855,10 +885,11 @@ void CServiceManagerProcess::OnMsg_4023(CMsg*, DWORD, DWORD, CMassiveMsg* pMassi
 void CServiceManagerProcess::OnMsg_8023(CMsg*, DWORD, DWORD dwContext, CMassiveMsg*)
 {
     sSMDefault_RelayMsg_Param* pParam = (sSMDefault_RelayMsg_Param*)dwContext;
+    // Without context the original called through a NULL object; there is no SMC to answer.
+    if (!pParam)
+        return;
     CMsg* pReply = NewMsg(0x8023);
     WriteByte(pReply, 1);
-    // Without context the original calls through a NULL object.
-    // BUG(GM-004): the answer is sent but not released.
-    g_pBSNet->SendMsg(pParam->dwSessionID, pReply);
+    SendAndRelease(pParam->dwSessionID, pReply);
     pParam->Release();
 }

@@ -12,22 +12,23 @@
 // Separators and CStringProcess
 
 #ifndef SRO_CLIENT
-bool StringSeparators_Add(STRING_SEPARATORS* pSeparators, char ch)
+// 0x6e1760
+bool STRING_SEPARATORS::Add(char ch)
 {
-    int nCount = pSeparators->nCount;
-    if (nCount >= 100)
+    int nUsed = nCount;
+    if (nUsed >= 100)
         return false;
-    for (int i = 0; i < nCount; ++i)
+    for (int i = 0; i < nUsed; ++i)
     {
-        if (pSeparators->szChar[i] == ch)
+        if (szChar[i] == ch)
         {
-            pSeparators->chLast = ch;
+            chLast = ch;
             return false;
         }
     }
-    pSeparators->szChar[nCount] = ch;
-    pSeparators->byInclude[pSeparators->nCount] = 0;
-    ++pSeparators->nCount;
+    szChar[nUsed] = ch;
+    byInclude[nCount] = 0;
+    ++nCount;
     return true;
 }
 #endif
@@ -807,9 +808,10 @@ void String_ToLowerMbcs(const char* psz, std::string* pstrOut)
         ++psz;
         if (ch < 0)
         {
-            // BUG(FW11-028): the byte after a lead byte is taken even when it is the
-            // terminator; the loop then reads past the end.
+            // A lead byte right before the terminator ends the string.
             pstrOut->append(1, ch);
+            if (!*psz)
+                break;
             pstrOut->append(1, *psz);
             ++psz;
         }
@@ -969,9 +971,13 @@ BOOL CStringCheck::LoadFromFile(const char* pszFile, IFileManager* pFileManager)
                     szMultiByte[0] = (char)nCode;
                     szMultiByte[1] = 0;
                 }
-                // BUG(CL-1407): two bytes into a one-character buffer and the result is not
-                // checked; for a single-byte code the terminator does not fit and the call fails.
-                MultiByteToWideChar(CP_ACP, 0, szMultiByte, 2, &wch, 1);
+                // The first character of the conversion (the original converts into one
+                // character, which fails for a single-byte code after writing it); a code that
+                // converts to nothing is skipped.
+                WCHAR awch[2];
+                if (!MultiByteToWideChar(CP_ACP, 0, szMultiByte, 2, awch, 2))
+                    continue;
+                wch = awch[0];
                 m_byCharTable[wch >> 3] |= (BYTE)(1 << (wch & 7));
             }
             continue;
@@ -1040,9 +1046,10 @@ BOOL CStringCheck::ParseWords(const wchar_t* psz, CWordList* pList)
     memset(szWord, 0, sizeof(szWord));
     if (psz)
     {
-        // BUG(CL-2042): a word of 1024 characters or more overruns szWord (as the servers' FW11-029).
+        // At most 1023 characters of the word are kept, as in the servers' copy (the original
+        // overruns szWord with a longer word).
         wchar_t* pszOut = szWord;
-        while (*psz != L' ' && *psz)
+        while (*psz != L' ' && *psz && pszOut < szWord + 0x3FF)
             *pszOut++ = *psz++;
     }
     pList->m_listWord.push_back(LWString(szWord, wcslen(szWord)));
@@ -1175,9 +1182,9 @@ BOOL CStringCheck::LoadFromFile(const char* pszFile)
     STRING_SEPARATORS separators;
     separators.chLast = 0;
     separators.nCount = 0;
-    StringSeparators_Add(&separators, 0);
-    StringSeparators_Add(&separators, '\t');
-    StringSeparators_Add(&separators, '\r');
+    separators.Add(0);
+    separators.Add('\t');
+    separators.Add('\r');
 
     int nSkip = 0;
     switch (m_nLanguage)
@@ -1273,9 +1280,11 @@ BOOL CStringCheck::AreCharsAllowed(const char* psz)
         DWORD dwCode;
         if (ch & 0x80)
         {
-            // BUG(FW11-028): a lead byte at the end takes the terminator as trail byte.
+            // A lead byte at the end is checked with the terminator as trail byte and ends the
+            // loop (the original stepped over the terminator).
             dwCode = (ch << 8) | *p;
-            ++p;
+            if (*p)
+                ++p;
         }
         else
         {
@@ -1358,10 +1367,14 @@ BOOL CStringCheck::ParseWords(const char* psz, CWordList* pList)
     memset(szWord, 0, sizeof(szWord));
     if (psz)
     {
-        // BUG(FW11-029): a word of 1024 characters or more overruns szWord.
+        // A longer word than szWord holds is cut (the rest is skipped).
         char* pszOut = szWord;
         while (*psz != ' ' && *psz)
-            *pszOut++ = *psz++;
+        {
+            if (pszOut < szWord + sizeof(szWord) - 1)
+                *pszOut++ = *psz;
+            ++psz;
+        }
     }
     std::string strWord;
     strWord.assign(szWord, strlen(szWord));

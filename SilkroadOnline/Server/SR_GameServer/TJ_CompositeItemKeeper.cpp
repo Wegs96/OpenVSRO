@@ -5,12 +5,21 @@
 #include "BSLib/BSDebug.h"
 #include "ServerCommon/InstanceRecords.h"       // ITimedJobCommonData
 #include "SR_GameServer/BuffCharacterStatus.h"
-#include "SR_GameServer/TJ_CharParamKeeper.h"   // CTimedJobManager
+#include "SR_GameServer/TimedJobManager.h"
 #include "SR_GameServer/UsedItemLimit.h"
+#include "SR_GameServer/UsedQuestLimit.h"
+#include "SR_GameServer/BuffItem.h"
 
 // TJ_CompositeItemKeeper.cpp (0x654C00 .. 0x654EB0): the slots of CTJ_CompositeItemKeeper; its
-// constructor sits in TJ_PenaltyKeeper.cpp's range (0x650520) and is defined there. The works
-// (CUsedItemLimit, CBuffItem, ...) are in UsedItemLimit.h / BuffCharacterStatus.h.
+// constructor sits in TJ_PenaltyKeeper.obj's range (0x650520). The works
+// (CUsedItemLimit, CBuffItem, ...) have their own headers (UsedItemLimit.h, BuffItem.h,
+// BuffCharacterStatus.h, ...).
+
+// CTJ_CompositeItemKeeper::ctor (0x650520)
+CTJ_CompositeItemKeeper::CTJ_CompositeItemKeeper()
+{
+    m_pWork = NULL;
+}
 
 CChunkAllocatorST<CTJ_CompositeItemKeeper> g_TJCompositeItemKeeperPool(NULL, 0, 500,
                                                                       "CTJ_CompositeItemKeeper");
@@ -18,7 +27,7 @@ CChunkAllocatorST<CTJ_CompositeItemKeeper> g_TJCompositeItemKeeperPool(NULL, 0, 
 // CTJ_CompositeItemKeeper::vf10
 void CTJ_CompositeItemKeeper::ReturnToPool()
 {
-    Slot09();
+    Clear();
     g_TJCompositeItemKeeperPool.Free(this);
 }
 
@@ -55,13 +64,12 @@ int CTJ_CompositeItemKeeper::Initialize(CTimedJobManager* pMgr, CGObjChar* pOwne
 }
 
 // CTJ_CompositeItemKeeper::vf12
-void CTJ_CompositeItemKeeper::Start()
+BOOL CTJ_CompositeItemKeeper::Start()
 {
     if (!m_pWork)
         BSAssertFail();
-    m_pWork->Slot01();
-    // The binary returns time(0) < TimeToKeep (unsigned); nobody reads it.
-    (void)((unsigned int)time(NULL) < (unsigned int)GetRecord()->GetTimeToKeep());
+    m_pWork->OnStart();
+    return (unsigned int)time(NULL) < (unsigned int)GetRecord()->GetTimeToKeep();
 }
 
 // CTJ_CompositeItemKeeper::vf08
@@ -70,7 +78,7 @@ int CTJ_CompositeItemKeeper::Update(float fElapsed)
     unsigned int nNow = (unsigned int)time(NULL);
     if (nNow >= (unsigned int)GetRecord()->GetTimeToKeep())
     {
-        m_pWork->Slot04();
+        m_pWork->OnEnd();
         // The record of the work's job (this job): Data2, Data1 and the job ID, in this order.
         ITimedJobCommonData* pJobRecord = m_pWork->m_pJob->GetRecord();
         int nData2 = pJobRecord->GetData2();
@@ -86,12 +94,12 @@ int CTJ_CompositeItemKeeper::Update(float fElapsed)
 }
 
 // CTJ_CompositeItemKeeper::vf09
-int CTJ_CompositeItemKeeper::Slot09()
+void CTJ_CompositeItemKeeper::Clear()
 {
     if (m_pWork)
         m_pWork->Reset();
     if (m_pWork)
         delete m_pWork;                             // slot 0 (1)
     m_pWork = NULL;
-    return CTimedJob::Slot09();                     // JUMPOUT(0x650BA0)
+    CTimedJob::Clear();                            // JUMPOUT(0x650BA0)
 }

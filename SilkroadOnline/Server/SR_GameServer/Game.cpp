@@ -28,6 +28,8 @@
 #include "SR_GameServer/GameExtern.h"
 #include "SR_GameServer/GameWorld.h"
 #include "SR_GameServer/ServerEvent_Middleman.h"
+#include "SR_GameServer/DisplayWindow.h"             // CDisplayWindow::DrawFrame
+#include "SR_GameServer/UserMsgDumpMgr.h"            // g_pSuspectUserManager
 #include "SR_GameServer/WorldMap.h"
 #include "SR_GameServer/GObjExtern.h"
 #include "SR_GameServer/Guild.h"
@@ -70,8 +72,7 @@
 #include "SR_GameServer/GameServerExtern.h"
 #include "SR_GameServer/SiegeFortressMgr.h"       // CSiegeFortressMgr::OnShardMsg
 #include "SR_GameServer/OpenMarketAgent.h"
-#include "SR_GameServer/GItemExpendable.h"      // GObjServiceSet_HasEntry
-#include "SR_GameServer/BoxOffice.h"           // Wicket_IsOnThisServer
+#include "SR_GameServer/GItemExpendable.h"      // CTimedJobManager::HasJobWithID
 #include "SR_GameServer/DataDrivenGameWorld.h" // CDataDrivenGameWorld::AddLayerObject
 #include "ServerCommon/ByteStream.h"
 #include "ServerCommon/RefDataObj.h"
@@ -187,16 +188,16 @@ void TriggeredActorStep::SetParam(const char* pszValue, const char* pszKey)
 }
 
 // Rewrite helper (GameExtern.h) for the quest scripts: CReferenceData::FindRefObj.
-const BYTE* GameReferenceData_FindObj(CGameReferenceData* pRef, DWORD dwRefObjID)
+const BYTE* CReferenceData::FindObj(DWORD dwRefObjID)
 {
-    return (const BYTE*)((CReferenceData*)pRef)->FindRefObj(dwRefObjID);
+    return (const BYTE*)FindRefObj(dwRefObjID);
 }
 
 // Rewrite helper (GameServerExtern.h, LINKGAP pass 3): the region map +4 of the reference data
 // (std::map<DWORD, RefRegionRow*> under the CRefOwnerMap wrapper; the same tree).
-RefRegionDataMap& GameReferenceData_GetRegionMap(CGameReferenceData* pRef)
+RefRegionDataMap& CReferenceData::GetRegionMap()
 {
-    return *(RefRegionDataMap*)&((CReferenceData*)pRef)->m_mapRegion;
+    return reinterpret_cast<RefRegionDataMap&>(m_mapRegion);
 }
 
 namespace
@@ -300,7 +301,7 @@ void CShopAppGroup::LoadShopGoods()
 void CShopAppFactory::Build()
 {
     CReferenceData::RefShopGroupMap& mapGroup =
-        ((CReferenceData*)GetSingleton_CGameReferenceData())->m_mapShopGroup;
+        GetSingleton_CGameReferenceData()->m_mapShopGroup;
     for (CReferenceData::RefShopGroupMap::iterator it = mapGroup.begin(); it != mapGroup.end();
          ++it)
     {
@@ -343,14 +344,14 @@ static void OnSuspectUsers(CMsg* pMsg)
         {
             if (!g_pSuspectUserManager)
                 BSAssertFail();
-            SuspectUserManager_Register(g_pSuspectUserManager, dwJID);
+            g_pSuspectUserManager->RegisterUser(dwJID);
             LogPrintf(0x2000000, "Suspected User has been registered JID : %d", dwJID);
         }
         else if (dwType == 1)
         {
             if (!g_pSuspectUserManager)
                 BSAssertFail();
-            SuspectUserManager_Unregister(g_pSuspectUserManager, dwJID);
+            g_pSuspectUserManager->UnregisterUser(dwJID);
             LogPrintf(0x2000000, "Suspected User has been unregistered JID : %d", dwJID);
         }
     }
@@ -393,32 +394,24 @@ BOOL ReadGate(const GATE_PARAM_NAMES& names, GAME_POINT* pTarget, const BYTE* pW
         return FALSE;
     int nRegion = 0;
     const BYTE* pParams = pWorldRef + 0x34;
-    if (!GameReferenceData_GetParamInt(names.pszRegion, GetSingleton_CGameReferenceData(),
-                                       pParams, &nRegion))
+    if (!GetSingleton_CGameReferenceData()->GetParamInt(names.pszRegion, pParams, &nRegion))
         return FALSE;
     pGate->wRegionID = (WORD)nRegion;
-    if (!GameReferenceData_GetParamFloat(names.pszX, GetSingleton_CGameReferenceData(), pParams,
-                                         &pGate->x))
+    if (!GetSingleton_CGameReferenceData()->GetParamFloat(names.pszX, pParams, &pGate->x))
         return FALSE;
-    if (!GameReferenceData_GetParamFloat(names.pszY, GetSingleton_CGameReferenceData(), pParams,
-                                         &pGate->y))
+    if (!GetSingleton_CGameReferenceData()->GetParamFloat(names.pszY, pParams, &pGate->y))
         return FALSE;
-    if (!GameReferenceData_GetParamFloat(names.pszZ, GetSingleton_CGameReferenceData(), pParams,
-                                         &pGate->z))
+    if (!GetSingleton_CGameReferenceData()->GetParamFloat(names.pszZ, pParams, &pGate->z))
         return FALSE;
     nRegion = 0;
-    if (!GameReferenceData_GetParamInt(names.pszTargetRegion, GetSingleton_CGameReferenceData(),
-                                       pParams, &nRegion))
+    if (!GetSingleton_CGameReferenceData()->GetParamInt(names.pszTargetRegion, pParams, &nRegion))
         return FALSE;
     pTarget->wRegionID = (WORD)nRegion;
-    if (!GameReferenceData_GetParamFloat(names.pszTargetX, GetSingleton_CGameReferenceData(),
-                                         pParams, &pTarget->x))
+    if (!GetSingleton_CGameReferenceData()->GetParamFloat(names.pszTargetX, pParams, &pTarget->x))
         return FALSE;
-    if (!GameReferenceData_GetParamFloat(names.pszTargetY, GetSingleton_CGameReferenceData(),
-                                         pParams, &pTarget->y))
+    if (!GetSingleton_CGameReferenceData()->GetParamFloat(names.pszTargetY, pParams, &pTarget->y))
         return FALSE;
-    return GameReferenceData_GetParamFloat(names.pszTargetZ, GetSingleton_CGameReferenceData(),
-                                           pParams, &pTarget->z) != 0;
+    return GetSingleton_CGameReferenceData()->GetParamFloat(names.pszTargetZ, pParams, &pTarget->z) != 0;
 }
 
 // StringCchPrintfA_wrap (0x425F70) is a plain StringCchPrintfA; each of the eight calls of the
@@ -443,50 +436,49 @@ GOBJ_PLACE CopyPlace(CGObj* pObj)
 
 }  // namespace
 
-// sub_411440 (set in eax; kind, ID pushed): the first entry whose service item has the kind
-// (slot 26) and the ID (slot 27).
-BOOL GObjServiceSet_HasEntry(CTimedJobManager* pSet, BYTE byKind, int nID)
+// sub_411440 (manager in eax; category, job ID pushed): a job of the category has the job ID.
+BOOL CTimedJobManager::HasJobWithID(BYTE byCategory, int nJobID)
 {
-    for (std::set<CTimedJob*>::iterator it = pSet->m_setJobs.begin();
-         it != pSet->m_setJobs.end(); ++it)
+    for (std::set<CTimedJob*>::iterator it = m_setJobs.begin();
+         it != m_setJobs.end(); ++it)
     {
         ITimedJobCommonData* pItem = (*it)->GetRecord();
-        if (pItem->GetCategory() == byKind && pItem->GetJobID() == nID)
+        if (pItem->GetCategory() == byCategory && pItem->GetJobID() == nJobID)
             return TRUE;
     }
     return FALSE;
 }
 
-// sub_411560 (player in esi; kind, ID pushed): 0 without a service set (slot 374), else
-// GObjServiceSet_HasEntry on it (slot 374 called again).
-int GObjChar_HasEntry(CGObjPC* pPC, int nKind, DWORD dwRefID)
+// sub_411560 (player in esi; category, job ID pushed): 0 without a manager (slot 374), else
+// CTimedJobManager::HasJobWithID on it (slot 374 called again).
+int CGObjPC::HasTimedJob(int nCategory, DWORD dwJobID)
 {
-    if (!pPC->vf374())
+    if (!vf374())
         return 0;
-    return GObjServiceSet_HasEntry((CTimedJobManager*)pPC->vf374(), (BYTE)nKind, (int)dwRefID);
+    return vf374()->HasJobWithID((BYTE)nCategory, (int)dwJobID);
 }
 
-// sub_4114D0 (set in eax; kind, ID pushed): the loop of sub_411440; the first entry whose
-// service item has the kind (slot 26) and the ID (slot 27), NULL when there is none.
-CTimedJob* GObjServiceSet_FindEntry(CTimedJobManager* pSet, BYTE byKind, int nID)
+// sub_4114D0 (manager in eax; category, job ID pushed): the loop of sub_411440; the first job
+// of the category with the job ID, NULL when there is none.
+CTimedJob* CTimedJobManager::FindJobWithID(BYTE byCategory, int nJobID)
 {
-    for (std::set<CTimedJob*>::iterator it = pSet->m_setJobs.begin();
-         it != pSet->m_setJobs.end(); ++it)
+    for (std::set<CTimedJob*>::iterator it = m_setJobs.begin();
+         it != m_setJobs.end(); ++it)
     {
         ITimedJobCommonData* pItem = (*it)->GetRecord();
-        if (pItem->GetCategory() == byKind && pItem->GetJobID() == nID)
-            return (CTimedJob*)*it;
+        if (pItem->GetCategory() == byCategory && pItem->GetJobID() == nJobID)
+            return *it;
     }
     return NULL;
 }
 
-// sub_4115A0 (player in esi; ID pushed): NULL without a service set (slot 374), else
-// GObjServiceSet_FindEntry of kind 12 on it (slot 374 called again).
-CTimedJob* GObjChar_FindEntry12(CGObjPC* pPC, DWORD dwRefID)
+// sub_4115A0 (player in esi; job ID pushed): NULL without a manager (slot 374), else
+// CTimedJobManager::FindJobWithID of TIMED_JOB_ENTER_WORLD_GROUP on it (slot 374 called again).
+CTimedJob* CGObjPC::FindEnterWorldGroupJob(DWORD dwJobID)
 {
-    if (!pPC->vf374())
+    if (!vf374())
         return NULL;
-    return GObjServiceSet_FindEntry((CTimedJobManager*)pPC->vf374(), 12, (int)dwRefID);
+    return vf374()->FindJobWithID(TIMED_JOB_ENTER_WORLD_GROUP, (int)dwJobID);
 }
 
 // sub_411660 (region in ax, map in ecx; declared in WorldMap.h): find on the regions (+0xC);
@@ -507,7 +499,6 @@ const BYTE* GameWorld_FindRegion(void* pRegions, WORD wRegionID)
 
 // sub_411CC0 (manager in eax; CGame::OnShardManagerClosed): the bound layers are emptied, every
 // instance is deleted (slot 0 with 1, NULL entries skipped), then the instance map is emptied.
-// eax: the instance map's head node; the caller ignores it.
 void CPublicInstanceWorldMgr::Clear()
 {
     m_mapBoundLayer.clear();
@@ -827,7 +818,7 @@ void CGame::OnUnhandledMsg(CMsg* pMsg)
                 CPackageItem* pPackageItem =
                     MapFindValue(pGroup->m_mapStockQuantity, dwChildID);
                 if (pPackageItem)
-                    ShopStock_ReduceQuantity(pPackageItem, byValue);
+                    pPackageItem->ReduceStockQuantity(byValue);
             }
             break;
         }
@@ -1044,7 +1035,7 @@ void CGame::OnShardMsg_300C_Notice(CMsg* pMsg)
         pOut->WriteBytes(&wType, 2);
         pOut->WriteBytes(&dwRefObjID, 4);
         std::string strName("UnknownUnique");
-        const BYTE* pRefObj = (const BYTE*)((CReferenceData*)((GetSingleton_CGameReferenceData())))->FindRefObj(dwRefObjID);
+        const BYTE* pRefObj = (const BYTE*)GetSingleton_CGameReferenceData()->FindRefObj(dwRefObjID);
         if (pRefObj)
             strName.assign(((const std::string*)(pRefObj + 0x10))->c_str());
         LogPrintf(0x2000001, "Unique Monster Entered! UNIQUE[%s] POS[rid:%d (%.2f,%.2f,%.2f)]",
@@ -1063,7 +1054,7 @@ void CGame::OnShardMsg_300C_Notice(CMsg* pMsg)
         pOut->WriteBytes(&dwRefObjID, 4);
         *pOut << strKiller.c_str();
         std::string strName("UnknownUnique");
-        const BYTE* pRefObj = (const BYTE*)((CReferenceData*)((GetSingleton_CGameReferenceData())))->FindRefObj(dwRefObjID);
+        const BYTE* pRefObj = (const BYTE*)GetSingleton_CGameReferenceData()->FindRefObj(dwRefObjID);
         if (pRefObj)
             strName.assign(((const std::string*)(pRefObj + 0x10))->c_str());
         LogPrintf(0x2000001, "Unique Monster Killed! UNIQUE[%s] by [%s]", strName.c_str(),
@@ -1085,8 +1076,6 @@ void CGame::OnShardMsg_300C_Notice(CMsg* pMsg)
         return;
     }
     GetSingleton_CGameWorldMgr()->Broadcast(pOut);
-    // BUG(GS-2210): the broadcast released the packet already.
-    g_pBSNet->ReleaseMsg(pOut);
 }
 
 // sub_414E40: the messenger of the shard manager. 0x7025: a notice to everybody (6 / 7) or a
@@ -1128,8 +1117,6 @@ void CGame::OnShardMsg_7025_Chat(CMsg* pMsg, WORD wOpcode)
             pOut->WriteBytes(&byOutType, 1);
             *pOut << strSender << strText;
             GetSingleton_CGameWorldMgr()->Broadcast(pOut);
-            // BUG(GS-2210): the broadcast released the packet already.
-            g_pBSNet->ReleaseMsg(pOut);
         }
         else if (byType == 7)
         {
@@ -1141,8 +1128,6 @@ void CGame::OnShardMsg_7025_Chat(CMsg* pMsg, WORD wOpcode)
             pOut->WriteBytes(&byOutType, 1);
             *pOut << strText.c_str();
             GetSingleton_CGameWorldMgr()->Broadcast(pOut);
-            // BUG(GS-2210): the broadcast released the packet already.
-            g_pBSNet->ReleaseMsg(pOut);
         }
         return;
     }
@@ -1470,11 +1455,10 @@ void GameMsg_7C00_AuthorizeReq(CMsg* pMsg)
             SendInstanceEnterError(dwJID2, 2);
             return;
         }
-        DWORD dwRefID = GameReferenceData_GetWorldRefID(wWorldID,
-                                                        GetSingleton_CGameReferenceData());
-        if (dwRefID && GObjChar_HasEntry(pPC, 12, dwRefID) == 1)
+        DWORD dwRefID = GetSingleton_CGameReferenceData()->GetWorldRefID(wWorldID);
+        if (dwRefID && pPC->HasTimedJob(TIMED_JOB_ENTER_WORLD_GROUP, dwRefID) == 1)
         {
-            CTimedJob* pTicket = GObjChar_FindEntry12(pPC, dwRefID);
+            CTimedJob* pTicket = pPC->FindEnterWorldGroupJob(dwRefID);
             if (pTicket &&
                 (DWORD)pTicket->GetData1() != pInstance->m_dwInstanceID)
             {
@@ -1549,13 +1533,12 @@ void GameMsg_7C00_AuthorizeReq(CMsg* pMsg)
         pMsg->Read(dwWorld);
         pMsg->Read(byLevel);
 
-        const BYTE* pWorldRef = GameReferenceData_FindWorld(GetSingleton_CGameReferenceData(),
-                                                            LOWORD(dwWorld));
+        const BYTE* pWorldRef = GetSingleton_CGameReferenceData()->FindWorld(LOWORD(dwWorld));
         DWORD dwRefID = pWorldRef ? *(const DWORD*)(pWorldRef + 8) : 0;
         DWORD dwMinutes = 0;
-        if (dwRefID && GObjChar_HasEntry(pPC, 12, dwRefID) == 1)
+        if (dwRefID && pPC->HasTimedJob(TIMED_JOB_ENTER_WORLD_GROUP, dwRefID) == 1)
         {
-            CTimedJob* pTicket = GObjChar_FindEntry12(pPC, dwRefID);
+            CTimedJob* pTicket = pPC->FindEnterWorldGroupJob(dwRefID);
             if (!pTicket)
                 return;
             CDateTime dtNow = CDateTime::GetCurrent();
@@ -1734,8 +1717,6 @@ void GameMsg_38E9_SpecialGoodsSale(CMsg* pMsg)
     pOut->SetOpcode(0x300C);
     pOut->WriteBytes(&wType, 2);
     GetSingleton_CGameWorldMgr()->Broadcast(pOut);
-    // BUG(GS-2210): the broadcast released the packet already.
-    g_pBSNet->ReleaseMsg(pOut);
 }
 
 // sub_416E90 (peer in esi; CMainProcess slot 41): a cord to a peer was established ("Connected
@@ -1899,7 +1880,7 @@ void CGame::RemoveObject(CGObj* pObj)
     CGameEventArg arg;
     arg.WriteDWORD((DWORD)pObj);
     arg.WriteDWORD(0);
-    GObjEventHandler_Fire(pObj->GetEventHandler(), 0, 1, &arg);
+    pObj->GetEventHandler()->Fire(0, 1, &arg);
     DWORD dwID = GetSingleton_CGObjFactory()->Release(pObj);
     if (dwID > 0)
         MapDetachValue(m_mapObject, dwID);
@@ -2034,8 +2015,9 @@ void CGame::RunCharDataQueries(std::list<std::string>* pList)
             ++nDone;
             if (nSinceLog >= nStep)
             {
-                // BUG(GS-060): "% p" of the format reads an argument the call does not pass.
-                LogPrintf(0x2000000, "Saving CharData [%d % progress...]", ++nPercent);
+                // The binary's format has "% p" here, which reads an argument the call does not
+                // pass.
+                LogPrintf(0x2000000, "Saving CharData [%d %% progress...]", ++nPercent);
                 nSinceLog = 0;
             }
         }
@@ -2135,7 +2117,7 @@ int CGame::ApplyRef0D0(CGObjChar* pChar, DWORD dwRefID, DWORD dwArg)
 {
     if (!pChar || !GObj_Cast((CGObj*)pChar)->IsChar())
         return 0;
-    const BYTE* pRef = GameReferenceData_Find0D0(GetSingleton_CGameReferenceData(), dwRefID);
+    const BYTE* pRef = GetSingleton_CGameReferenceData()->Find0D0(dwRefID);
     if (!pRef)
         return 0;
     return pChar->UseTeleport((const DWORD*)pRef, (int)dwArg);
@@ -2145,7 +2127,7 @@ int CGame::ApplyRef0D0(CGObjChar* pChar, DWORD dwRefID, DWORD dwArg)
 // siege manager reports 0 for.
 BOOL CGame::IsRef0D0FortressFree(DWORD dwRefID)
 {
-    const BYTE* pRef = GameReferenceData_Find0D0(GetSingleton_CGameReferenceData(), dwRefID);
+    const BYTE* pRef = GetSingleton_CGameReferenceData()->Find0D0(dwRefID);
     if (!pRef || *(const DWORD*)(pRef + 0x3C) != 3)
         return FALSE;
     if (GetSingleton_CSiegeFortressMgr()->HasActiveStruct(*(const DWORD*)pRef))
@@ -2293,15 +2275,15 @@ void GameMsg_BCDC_AssociationReputation(CMsg* pMsg)
 }
 
 // sub_41AF60
-BOOL GameGate_ReadEnterGate(GAME_POINT* pTarget, const BYTE* pWorldRef, GAME_POINT* pGate)
+BOOL GAME_POINT::ReadEnterGate(GAME_POINT* pTarget, const BYTE* pWorldRef)
 {
-    return ReadGate(ENTER_GATE_PARAMS, pTarget, pWorldRef, pGate);
+    return ReadGate(ENTER_GATE_PARAMS, pTarget, pWorldRef, this);
 }
 
 // sub_41B0C0
-BOOL GameGate_ReadLeaveGate(GAME_POINT* pTarget, const BYTE* pWorldRef, GAME_POINT* pGate)
+BOOL GAME_POINT::ReadLeaveGate(GAME_POINT* pTarget, const BYTE* pWorldRef)
 {
-    return ReadGate(LEAVE_GATE_PARAMS, pTarget, pWorldRef, pGate);
+    return ReadGate(LEAVE_GATE_PARAMS, pTarget, pWorldRef, this);
 }
 
 // sub_4188E0 (0x3C92): {BYTE 1 open / other close, WORD instance of floor 5, WORD instance of
@@ -2318,13 +2300,13 @@ void GameMsg_3C92_ChinsTombGate(CMsg* pMsg)
     pMsg->Read(wInstance5);
     pMsg->Read(wInstance6);
 
-    const BYTE* pFloor5 = (const BYTE*)((CReferenceData*)(GetSingleton_CGameReferenceData()))->FindGameWorldByCodeName((std::string("INS_QINSHI_FLOOR_5")));
-    const BYTE* pFloor6 = (const BYTE*)((CReferenceData*)(GetSingleton_CGameReferenceData()))->FindGameWorldByCodeName((std::string("INS_QINSHI_FLOOR_6")));
+    const BYTE* pFloor5 = (const BYTE*)GetSingleton_CGameReferenceData()->FindGameWorldByCodeName((std::string("INS_QINSHI_FLOOR_5")));
+    const BYTE* pFloor6 = (const BYTE*)GetSingleton_CGameReferenceData()->FindGameWorldByCodeName((std::string("INS_QINSHI_FLOOR_6")));
     if (!pFloor5 || !pFloor6)
     {
-        // BUG(GS-061): the notice is not released on this path.
         LogPrintf(0x2000000, "Can't open chin's tomb instance!! reference data is not exists!!");
         BSAssertFail();
+        g_pBSNet->ReleaseMsg(pOut);
         return;
     }
     if (*(const WORD*)pFloor5 == 0xFFFF)
@@ -2341,7 +2323,9 @@ void GameMsg_3C92_ChinsTombGate(CMsg* pMsg)
         CPublicInstance* pInst5 = g_pPublicInstanceWorldMgr->Find(&dwKey5);
         if (!pInst5)
         {
+            // The notice is released (the binary leaks it here and below).
             BSAssertFail();
+            g_pBSNet->ReleaseMsg(pOut);
             return;
         }
         if (pInst5 != GetSingleton_CPublicInstanceWorldMgr()->BindWorldLayer(LOWORD(dwKey5),
@@ -2351,7 +2335,7 @@ void GameMsg_3C92_ChinsTombGate(CMsg* pMsg)
         GOBJ_SPAWN_INFO info;
         GAME_POINT aPoint[5];
         for (int i = 0; i < 5; ++i)
-            GamePoint_InitTarget(&aPoint[i]);
+            aPoint[i].InitTarget();
         info.x.nKind = GOBJ_SPAWN_NOT_IN_SET;
         aPoint[0].dw00 = 2;
         aPoint[0].dw08 = MAKELONG(pInst5->m_w34, pInst5->m_w36);
@@ -2368,6 +2352,7 @@ void GameMsg_3C92_ChinsTombGate(CMsg* pMsg)
             (pInst6 = GetSingleton_CPublicInstanceWorldMgr()->Find(&dwKey6)) == NULL)
         {
             BSAssertFail();
+            g_pBSNet->ReleaseMsg(pOut);
             return;
         }
         if (pInst6 != GetSingleton_CPublicInstanceWorldMgr()->BindWorldLayer(LOWORD(dwKey6),
@@ -2425,8 +2410,7 @@ void GameMsg_34BB_SpawnMonster(CMsg* pMsg)
     pMsg->Read(x);
     pMsg->Read(y);
     pMsg->Read(z);
-    const BYTE* pRefObj = GameReferenceData_FindObjByCodeName(GetSingleton_CGameReferenceData(),
-                                                              strCodeName);
+    const BYTE* pRefObj = GetSingleton_CGameReferenceData()->FindObjByCodeName(strCodeName);
     WORD wFlags = pRefObj ? *(const WORD*)(pRefObj + 0x80) : 0;
     if (!pRefObj || !(wFlags & 2) || (wFlags & 0x1C) != 4 || (wFlags & 0x60) != 0x40)
     {
@@ -2504,7 +2488,7 @@ void TempleGate_AddTeleports(CPublicInstance* pInstance, GAME_GATE* pGates, DWOR
                 pWorld->AddLayerObject(HIWORD(*pdwKey), pTeleport);
         }
     }
-    if (Wicket_IsOnThisServer(pWorld) == 1)
+    if (pWorld->IsOnThisServer() == 1)
         pWorld->CheckWorldLayer((const WORD*)pdwKey);
 }
 
@@ -2514,13 +2498,13 @@ void TempleGate_AddTeleports(CPublicInstance* pInstance, GAME_GATE* pGates, DWOR
 int TempleGate_ReadGates(GAME_GATE* pGates, GAME_POINT* pTargets, const BYTE* pWorldRef,
                          WORD wTemplateWorld, DWORD dwWorld, WORD wLayer)
 {
-    if (!GameGate_ReadEnterGate(&pTargets[0], pWorldRef, &pGates[0].point))
+    if (!pGates[0].point.ReadEnterGate(&pTargets[0], pWorldRef))
         return 1;
     pGates[0].point.dw00 = GameWorld_MakeKey(wTemplateWorld, 1);
     pTargets[0].dw00 = 2;
     pTargets[0].dw08 = GameWorld_MakeKey((WORD)dwWorld, wLayer);
     pGates[0].info.vecPoint.push_back(pTargets[0]);
-    if (!GameGate_ReadLeaveGate(&pTargets[1], pWorldRef, &pGates[1].point))
+    if (!pGates[1].point.ReadLeaveGate(&pTargets[1], pWorldRef))
         return 2;
     pGates[1].point.dw00 = GameWorld_MakeKey((WORD)dwWorld, wLayer);
     pTargets[1].dw00 = 2;
@@ -2595,10 +2579,9 @@ BOOL TempleGate_StartHaroeris(CGameWorldLayer* pLayer, DWORD dwKey, DWORD dwWorl
 //    also its wave spawner), the notice 0xC18 goes to every player.
 // 3: {WORD world A, WORD layer A} (and {WORD world B, WORD layer B} but for Haroeris), {BYTE
 //    temple, BYTE state}: the layers are unbound; the notice 0xC19 for the temples 0 / 1.
-// BUG(GS-4100): the notice leaks on every path that does not send it (kind 2 / 3 failures, the
-// close of Selkis and Neith, an unknown kind).
-// BUG(GS-4101): the world reference rows of the message are not checked for NULL before their
-// code names are compared (an unknown world ID crashes).
+// Every path that does not send the notice releases it (kind 2 / 3 failures, the close of Selkis
+// and Neith, an unknown kind; the binary leaks it there).
+// A world ID without reference row drops the message (asserted).
 void GameMsg_3CDE_TempleGate(CMsg* pMsg)
 {
     CMsg* pOut = g_pBSNet->AllocMsg(FALSE);
@@ -2608,7 +2591,10 @@ void GameMsg_3CDE_TempleGate(CMsg* pMsg)
     CGameWorld* pTemplate =
         GetSingleton_CGameWorldMgr()->FindByCodeName(std::string("INS_TEMPLE_DEFAULT", 18));
     if (!pTemplate || !pTemplate->GetRefRow())
+    {
+        g_pBSNet->ReleaseMsg(pOut);
         return;
+    }
     WORD wTemplateWorld = pTemplate->GetID();
 
     if (byKind == 1)
@@ -2620,6 +2606,7 @@ void GameMsg_3CDE_TempleGate(CMsg* pMsg)
         if (byTemple > 2)
         {
             BSAssertFail();
+            g_pBSNet->ReleaseMsg(pOut);
             return;
         }
         WORD wNotice = 0xC17;
@@ -2642,13 +2629,19 @@ void GameMsg_3CDE_TempleGate(CMsg* pMsg)
         GAME_GATE aGate[4];
         GAME_POINT aTarget[4];
         for (int i = 0; i < 4; ++i)
-            GamePoint_InitTarget(&aTarget[i]);
+            aTarget[i].InitTarget();
         WORD wNotice = 0xC18;
         pOut->WriteBytes(&wNotice, 2);
         pMsg->Read(dwWorldA);
         pMsg->Read(wLayerA);
         const BYTE* pRefA =
-            GameReferenceData_FindWorldRef(GetSingleton_CGameReferenceData(), dwWorldA);
+            GetSingleton_CGameReferenceData()->FindWorldRef(dwWorldA);
+        if (!pRefA)
+        {
+            BSAssertFail();
+            g_pBSNet->ReleaseMsg(pOut);
+            return;
+        }
         BOOL bHaroeris = !Util_StrCompareLocale(TempleWorldName(pRefA), "INS_TEMPLE_HARO");
         if (bHaroeris)
         {
@@ -2666,6 +2659,7 @@ void GameMsg_3CDE_TempleGate(CMsg* pMsg)
                 if (GetSingleton_CMainProcess()->m_ShardInfo.bTeenage != 1)
                 {
                     BSAssertFail();
+                    g_pBSNet->ReleaseMsg(pOut);
                     return;
                 }
                 nKind = GOBJ_SPAWN_NOT_IN_SET;
@@ -2681,6 +2675,7 @@ void GameMsg_3CDE_TempleGate(CMsg* pMsg)
                                         wLayerA))
             {
                 BSAssertFail();
+                g_pBSNet->ReleaseMsg(pOut);
                 return;
             }
             BYTE byNotifyKind = 1;
@@ -2697,10 +2692,11 @@ void GameMsg_3CDE_TempleGate(CMsg* pMsg)
             pMsg->Read(dwWorldB);
             pMsg->Read(wLayerB);
             pMsg->Read(byGateKind);
-            pRefB = GameReferenceData_FindWorldRef(GetSingleton_CGameReferenceData(), dwWorldB);
-            if (byGateKind == 0)
+            pRefB = GetSingleton_CGameReferenceData()->FindWorldRef(dwWorldB);
+            if (byGateKind == 0 || !pRefB)
             {
                 BSAssertFail();
+                g_pBSNet->ReleaseMsg(pOut);
                 return;
             }
             int nKind = TempleGate_SpawnKind(byGateKind);
@@ -2715,6 +2711,7 @@ void GameMsg_3CDE_TempleGate(CMsg* pMsg)
                                         wLayerB))
             {
                 BSAssertFail();
+                g_pBSNet->ReleaseMsg(pOut);
                 return;
             }
             if (!Util_StrCompareLocale(TempleWorldName(pRefA), "INS_TEMPLE_SELK")
@@ -2739,6 +2736,7 @@ void GameMsg_3CDE_TempleGate(CMsg* pMsg)
             else
             {
                 BSAssertFail();
+                g_pBSNet->ReleaseMsg(pOut);
                 return;
             }
         }
@@ -2750,16 +2748,19 @@ void GameMsg_3CDE_TempleGate(CMsg* pMsg)
         if (!pInstA)
         {
             BSAssertFail();
+            g_pBSNet->ReleaseMsg(pOut);
             return;
         }
         TempleGate_AddTeleports(pInstA, &aGate[0], &dwKeyA, wTemplateWorld, byGateKind != 0);
         if (!Util_StrCompareLocale(TempleWorldName(pRefA), "INS_TEMPLE_HARO"))
         {
-            // The world object is not checked again here (NULL crashes in GetLayer).
-            CGameWorldLayer* pLayer = pInstA->m_pWorld->GetLayer(wLayerA);
+            // Without a world object there is no layer (the binary does not check it again and
+            // crashes in GetLayer).
+            CGameWorldLayer* pLayer = pInstA->m_pWorld ? pInstA->m_pWorld->GetLayer(wLayerA) : NULL;
             if (pLayer && !TempleGate_StartHaroeris(pLayer, dwKeyA, dwWorldA, wLayerA))
             {
                 BSAssertFail();
+                g_pBSNet->ReleaseMsg(pOut);
                 return;
             }
         }
@@ -2770,6 +2771,7 @@ void GameMsg_3CDE_TempleGate(CMsg* pMsg)
             if (!pInstB)
             {
                 BSAssertFail();
+                g_pBSNet->ReleaseMsg(pOut);
                 return;
             }
             TempleGate_AddTeleports(pInstB, &aGate[2], &dwKeyB, wTemplateWorld, TRUE);
@@ -2794,14 +2796,20 @@ void GameMsg_3CDE_TempleGate(CMsg* pMsg)
         pMsg->Read(wWorldA);
         pMsg->Read(wLayerA);
         const BYTE* pRefA =
-            GameReferenceData_FindWorldRef(GetSingleton_CGameReferenceData(), wWorldA);
+            GetSingleton_CGameReferenceData()->FindWorldRef(wWorldA);
+        if (!pRefA)
+        {
+            BSAssertFail();
+            g_pBSNet->ReleaseMsg(pOut);
+            return;
+        }
         GetSingleton_CPublicInstanceWorldMgr()->UnbindWorldLayer(wWorldA, wLayerA);
         if (Util_StrCompareLocale(TempleWorldName(pRefA), "INS_TEMPLE_HARO"))
         {
             pMsg->Read(wWorldB);
             pMsg->Read(wLayerB);
             // The row of the second world is looked up and not used.
-            GameReferenceData_FindWorldRef(GetSingleton_CGameReferenceData(), wWorldB);
+            GetSingleton_CGameReferenceData()->FindWorldRef(wWorldB);
             GetSingleton_CPublicInstanceWorldMgr()->UnbindWorldLayer(wWorldB, wLayerB);
         }
         std::string strName("Unknown");
@@ -2826,15 +2834,18 @@ void GameMsg_3CDE_TempleGate(CMsg* pMsg)
         case 2:
             strName = "Selkis And Neith";
             LogPrintf(0, "[%s] Temple gate is now closed!!", strName.c_str());
+            g_pBSNet->ReleaseMsg(pOut);
             break;
         default:
             BSAssertFail();
+            g_pBSNet->ReleaseMsg(pOut);
             break;
         }
         return;
     }
 
     BSAssertFail();
+    g_pBSNet->ReleaseMsg(pOut);
 }
 
 // sub_41A9C0 (0xBCE6): {BYTE 2: WORD world, WORD instance, WORD target world, WORD target
@@ -2868,14 +2879,12 @@ void GameMsg_BCE6_TempleTeleport(CMsg* pMsg)
         if (wTargetWorld == 0xFFFF)
             BSAssertFail();
         DWORD dwTargetKey = MAKELONG(wTargetWorld, wTargetInstance);
-        const BYTE* pWorldRef = GameReferenceData_FindWorldRef(GetSingleton_CGameReferenceData(),
-                                                               wWorldID);
-        const BYTE* pTargetRef = GameReferenceData_FindWorldRef(GetSingleton_CGameReferenceData(),
-                                                                wTargetWorld);
+        const BYTE* pWorldRef = GetSingleton_CGameReferenceData()->FindWorldRef(wWorldID);
+        const BYTE* pTargetRef = GetSingleton_CGameReferenceData()->FindWorldRef(wTargetWorld);
         GAME_GATE aGate[2];
         GAME_POINT aTarget[2];
         for (int i = 0; i < 2; ++i)
-            GamePoint_InitTarget(&aTarget[i]);
+            aTarget[i].InitTarget();
         if (!pWorldRef || !pTargetRef)
         {
             BSAssertFail();
@@ -2884,7 +2893,7 @@ void GameMsg_BCE6_TempleTeleport(CMsg* pMsg)
         aGate[0].info.x.nKind = GOBJ_SPAWN_NOT_IN_SET;
         aGate[1].info.x.nKind = GOBJ_SPAWN_NOT_IN_SET;
 
-        if (!GameGate_ReadEnterGate(&aTarget[0], pTargetRef, &aGate[0].point))
+        if (!aGate[0].point.ReadEnterGate(&aTarget[0], pTargetRef))
         {
             BSAssertFail();
             return;
@@ -2894,7 +2903,7 @@ void GameMsg_BCE6_TempleTeleport(CMsg* pMsg)
         aTarget[0].dw08 = GameWorld_MakeKey(wTargetWorld, wTargetInstance);
         aGate[0].info.vecPoint.push_back(aTarget[0]);
 
-        if (!GameGate_ReadLeaveGate(&aTarget[1], pTargetRef, &aGate[1].point))
+        if (!aGate[1].point.ReadLeaveGate(&aTarget[1], pTargetRef))
         {
             BSAssertFail();
             return;
@@ -2975,7 +2984,7 @@ void GameMsg_3CE8_GameWorldRemainTime(CMsg* pMsg)
     pWorld->SendToInstance(wInstanceID, pOut);
 }
 
-// sub_41B320: a jump to sub_676AA0 (0x34FE). The caller ignores eax.
+// sub_41B320: a jump to sub_676AA0 (0x34FE).
 void GameMsg_34FE_ScheduleNotify(CMsg* pMsg)
 {
     CGame_ScheduleExecutor::OnMsg34FE(pMsg);
@@ -3047,19 +3056,19 @@ void CGame::StoreQueryCounts()
 
 // GetTickCount_wrap_2 (0x41D3C0, the record in esi): the end of a timed pass. Adds the time
 // since dwStartTick; after dwPeriod passes the average replaces both copies and the sums restart.
-void GameTickStat_End(GAME_TICK_STAT* pStat)
+void GAME_TICK_STAT::End()
 {
-    DWORD dwElapsed = GetTickCount() - pStat->dwStartTick;
-    ++pStat->dwCount;
-    pStat->dwSum += dwElapsed;
-    if (pStat->dwCount >= pStat->dwPeriod)
+    DWORD dwElapsed = GetTickCount() - dwStartTick;
+    ++dwCount;
+    dwSum += dwElapsed;
+    if (dwCount >= dwPeriod)
     {
-        DWORD dwAverage = pStat->dwSum / pStat->dwPeriod;
-        pStat->dw00 = 0;
-        pStat->dwAverageCopy = dwAverage;
-        pStat->dwAverage = dwAverage;
-        pStat->dwSum = 0;
-        pStat->dwCount = 0;
+        DWORD dwAverage = dwSum / dwPeriod;
+        dw00 = 0;
+        dwAverageCopy = dwAverage;
+        this->dwAverage = dwAverage;
+        dwSum = 0;
+        dwCount = 0;
     }
 }
 
@@ -3159,7 +3168,7 @@ void CGame::Update(float fElapsed)
         UpdateObjects();
         Caravan::UpdateAll();
         if (g_bDisplayWindowUpdate && g_pDisplayWindowGame)
-            DisplayWindowGame_Update(GetSingleton_CDisplayWindowGame());
+            GetSingleton_CDisplayWindowGame()->DrawFrame();
         m_Timer.Tick((DWORD)(int)(g_fGameUpdateElapsed * 1000.0));
         g_GameScheduleExecutor.TickAllJobs();                       // 0x9759D0
         g_fGameUpdateElapsed = 0.0f;
@@ -3170,7 +3179,7 @@ void CGame::Update(float fElapsed)
     {
         g_SlowPassStat.dwStartTick = GetTickCount();
         UpdateSlow();
-        GameTickStat_End(&g_SlowPassStat);
+        g_SlowPassStat.End();
         g_fGameSlowElapsed = 0.0f;
     }
 }
@@ -3513,8 +3522,7 @@ BOOL CGame::Initialize()
     const BYTE* pRefObj;
     {
         std::string strCodeName("NPC_CH_SOLDIER_EM1");
-        pRefObj = GameReferenceData_FindObjByCodeName(GetSingleton_CGameReferenceData(),
-                                                      strCodeName);
+        pRefObj = GetSingleton_CGameReferenceData()->FindObjByCodeName(strCodeName);
     }
     CharData charData;
     CInstanceCOS* pCOS = static_cast<CInstanceCOS*>(
@@ -3524,10 +3532,11 @@ BOOL CGame::Initialize()
     pCOS->SetColumn(&InstanceCOSData::HP, *(const int*)(pRefObj + 0x19C));
     pCOS->SetColumn(&InstanceCOSData::MP, *(const int*)(pRefObj + 0x1A0));
     m_pTownGuard = CGObjFactory::CreateNPC(1, pCOS, 0, &charData, 1);
+    // A guard that could not be made is not used (the original calls it through NULL).
     if (!m_pTownGuard)
         LogPrintf(0x2000000, "Can't instantiate town guard [NPC_CH_SOLDIER_MOVE_EM1]");
-    // BUG(GS-043): the guard is used after the log even when it could not be made.
-    ((CGObjChar*)((CGObj*)m_pTownGuard))->OnTownGuardCreated();
+    else
+        ((CGObjChar*)((CGObj*)m_pTownGuard))->OnTownGuardCreated();
     charData.Clear();
 
     g_GameScheduleExecutor.m_dw14 = g_bEnableScheduleJobLogFatal;
@@ -3540,8 +3549,8 @@ BOOL CGame::Initialize()
         LogPrintf(0x2000001, "Check!! Failed to initialize flag world manager");
         return FALSE;
     }
-    if (ShardInfo_IsBattleArenaEnabled(&GetSingleton_CMainProcess()->GetShardInfo()) == 1
-        && !BattleArenaManager_Initialize(GetSingleton_CBattleArenaManager()))
+    if (GetSingleton_CMainProcess()->GetShardInfo().IsBattleArenaEnabled() == 1
+        && !GetSingleton_CBattleArenaManager()->Initialize())
     {
         LogPrintf(0x2000000, "Check!! Failed to initialize Battle Arena manager");
         return FALSE;

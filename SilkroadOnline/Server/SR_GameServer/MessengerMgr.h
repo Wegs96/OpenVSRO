@@ -40,8 +40,7 @@ public:
     void WriteMemoList(CMsg* pMsg);
 
     // sub_5D61E0 (pointer in esi, ecx passed to the pool; sub_5D7410, sub_5D7580): a taken
-    // messenger goes back to the pool (no reset), the pointer is cleared. The callers ignore
-    // eax.
+    // messenger goes back to the pool (no reset), the pointer is cleared.
     static void FreePtr(CMessenger*& pMessenger);
 
     // sub_5D6380 (player in eax, messenger in ecx; sub_5D7410): binds the player and posts an
@@ -49,8 +48,7 @@ public:
     // goes back to its pool) when it cannot be posted (al).
     BYTE Load(CGObjPC* pPC);
     // sub_5D6400 (__stdcall; sub_5D7410, sub_5D7580): every friend and memo releases its record
-    // and goes back to its pool, the containers are emptied, the player is cleared. The callers
-    // ignore eax (the messenger).
+    // and goes back to its pool, the containers are emptied, the player is cleared.
     void Clear();
     // sub_5D6550 (packet in eax, messenger pushed; sub_5D7D20): the friend count (at most 20) and
     // per friend a new record of the friend table read from the packet (state from the packet),
@@ -71,12 +69,11 @@ public:
     // friend stays taken). Returns 1 (al).
     BYTE AddFriendEntry(CInstanceFriend* pRecord);
     // sub_5D69B0 (messenger in edi; CharID, state pushed; sub_5D7D20): the friend's state and
-    // 0x3B07 {4, CharID, state} to the player; nothing for an unknown friend. The caller ignores
-    // eax.
+    // 0x3B07 {4, CharID, state} to the player; nothing for an unknown friend.
     void SetFriendState(DWORD dwFriendCharID, BYTE byState);
     // sub_5D6A30 (messenger in eax, CharID pushed; OnShardMsg kind 3): an unknown friend is
     // asserted; else 0x3B07 {3, CharID} to the player, the friend releases its record and goes
-    // back to its pool and leaves the map. eax: the erase's leftover (ignored).
+    // back to its pool and leaves the map.
     void RemoveFriend(DWORD dwFriendCharID);
     // sub_5D6B10 (messenger in ebx; sub_5D6550): with a player and at most 20 friends, 0x3305
     // {count, the friends} to the player.
@@ -98,8 +95,7 @@ public:
     // sub_5D7270 (__thiscall): the number of memos whose Status is 0 (al).
     BYTE CountUnreadMemos() const;
     // sub_5D6C50 (messenger in edi; AQ_CharDataLoader target 4): with unread memos, 0x3B07 {9, the
-    // count} to the player (slots 158 / 159; nothing when the allocation fails). al: a leftover
-    // (the caller ignores it).
+    // count} to the player (slots 158 / 159; nothing when the allocation fails).
     void NotifyUnreadMemos();
     // sub_5D6F80 (memo in esi, messenger pushed; CMessengerMgr::ReadMemo): asserts a messenger
     // without player. 1 for a memo already read; else Status becomes 1 (the setter, dirty group
@@ -109,7 +105,7 @@ public:
     // sub_5D70A0 (index in cl, edx unused, messenger pushed; CMessengerMgr::DeleteMemo): the memo
     // at the index leaves the list (0x6412 without one); "{CALL _Memo_Delete (%I64d)}" with its
     // ID64 is posted (AQ_BrutalQuery), the record released and the memo freed. 1; 2 (asserted)
-    // when the statement does not fit (BUG(GS-2692): the memo is lost then).
+    // when the statement does not fit (the memo stays in the list then).
     WORD DeleteMemo(BYTE byIndex);
     // sub_5D6CC0 (__stdcall messenger, ID64 pointer, sender name, RefObjID, text, number pointer;
     // a new memo from the shard manager): a new record of the memo table (0x15; asserted twice
@@ -132,7 +128,6 @@ public:
     // "rewrite helper" where the original has no function of its own. The static ones
     // take no CMessenger.
     // sub_5D75C0 (player in edi; sub_5D7D20): 0x7B06 {6, the player's JID} to the shard manager.
-    // The caller ignores al (the send result).
     static void SendShardRequest6(CGObjPC* pPC);            // 0x5D75C0
     // sub_5D7620 (player in ecx, name in ebx; the friend request 0x7302 of CGObjPC::OnMessengerReqB302,
     // which asserts the messenger manager 0xD6A998 without passing it): 2 without a player or for a

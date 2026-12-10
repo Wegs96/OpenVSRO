@@ -57,7 +57,7 @@ int CShardConditionManager::OnServiceTypeRow(DWORD dwQuery, DWORD)
         case SHARD_SERVICE_HIDDEN:      pszType = "Hidden";      break;
         }
         LogPrintf(0, "shard service type refreshed : [%d]%s -> %s", pCondition->pShard->wID,
-                  (const char*)pCondition->pShard->ab3 + 1, pszType);
+                  pCondition->pShard->szName, pszType);
     }
     return 1;
 }
@@ -66,21 +66,21 @@ int CShardConditionManager::OnServiceTypeRow(DWORD dwQuery, DWORD)
 // Shard map
 
 // BUG(GW-002): a shard without an AgentServer ends the build; the shards after it are not
-// offered and the ready flags are not computed (the caller ignores the result).
-bool ShardService_BuildMap()
+// offered and the ready flags are not computed.
+void ShardService_BuildMap()
 {
     CertShardList* pShards = g_pCertShardList;
     ServerBodyList* pBodies = g_pServerBodyList;
     if (!pShards->size())
     {
         LogPrintf(0x2000000, "there is no shard to service");
-        return false;
+        return;
     }
     CERT_MODULE* pAgentModule = CertModule_FindByName("AgentServer");
     for (CertShardList::iterator it = pShards->begin(); it != pShards->end(); ++it)
     {
         CERT_SHARD* pShard = *it;
-        LogPrintf(0, "shard service : %d,%d", pShard->wID, pShard->ab3[0]);
+        LogPrintf(0, "shard service : %d,%d", pShard->wID, pShard->byContentID);
         sShardCondition* pCondition = new sShardCondition;
         for (ServerBodyList::iterator itBody = pBodies->begin(); itBody != pBodies->end();
              ++itBody)
@@ -96,16 +96,15 @@ bool ShardService_BuildMap()
             delete pCondition;
             LogPrintf(0x2000000,
                       "there is unfurnished shard does not have any agent server : %d - %s",
-                      pShard->wID, (const char*)pShard->ab3 + 1);
-            return false;
+                      pShard->wID, pShard->szName);
+            return;
         }
         pCondition->pShard = pShard;
         pCondition->byServiceType = SHARD_SERVICE_EXAMINATION;
-        LogPrintf(0, "shard %s is ready for gateway service", (const char*)pShard->ab3 + 1);
+        LogPrintf(0, "shard %s is ready for gateway service", pShard->szName);
         g_ShardConditionManager.insert(std::make_pair(pShard->wID, pCondition));
     }
     ShardMap_RecomputeReadyFlags();
-    return true;
 }
 
 void ShardServiceMap_DestroyAll()
@@ -187,7 +186,7 @@ void ShardList_WriteA101(CMsg* pMsg, BOOL bPrivileged)
         pMsg->WriteBytes(&byMore, 1);
         CERT_SHARD* pShard = pCondition->pShard;
         pMsg->WriteBytes(&pShard->wID, 2);
-        *pMsg << (const char*)pShard->ab3 + 1;
+        *pMsg << pShard->szName;
         pMsg->WriteBytes(&pShard->w557, 2);
         pMsg->WriteBytes(&pShard->w548, 2);
         BYTE byNotReady = 0;

@@ -53,14 +53,10 @@ void UnregisterPlayerHandlers(IGObj* pObj, DWORD dwQuestID)
 
 }  // namespace
 
-// sub_88CBF0. BUG(GS-2456): the binary passes the address of its return address as the result
-// of DelItem_EXT; the checked WORD (the argument slot, zeroed) never changes. The rewrite gives
-// DelItem_EXT a scratch DWORD and checks the untouched one (the return address overwrite is
-// not reproduced).
+// sub_88CBF0. DelItem_EXT writes its result into the checked WORD.
 BOOL QSP_DeleteItemCount(int nCount, IGObj* pObj, const char* pszCodeName)
 {
     DWORD dwChecked = 0;
-    DWORD dwScratch = 0;
     while (nCount > 0)
     {
         int nStack = pObj->InquireSameItem(0, (DWORD)(DWORD_PTR)pszCodeName, 1, (DWORD)-1, 1);
@@ -69,13 +65,13 @@ BOOL QSP_DeleteItemCount(int nCount, IGObj* pObj, const char* pszCodeName)
         int nSlot = pObj->InquireSameItem(0, (DWORD)(DWORD_PTR)pszCodeName, 0, (DWORD)-1, 1);
         if (nCount < nStack)
         {
-            pObj->DelItem_EXT(0, (DWORD)nSlot, (DWORD)nCount, (DWORD)(DWORD_PTR)&dwScratch, 0, 0);
+            pObj->DelItem_EXT(0, (DWORD)nSlot, (DWORD)nCount, (DWORD)(DWORD_PTR)&dwChecked, 0, 0);
             if ((WORD)dwChecked == 1)
                 return TRUE;
             BSAssertFail();
             return FALSE;
         }
-        pObj->DelItem_EXT(0, (DWORD)nSlot, (DWORD)nStack, (DWORD)(DWORD_PTR)&dwScratch, 0, 0);
+        pObj->DelItem_EXT(0, (DWORD)nSlot, (DWORD)nStack, (DWORD)(DWORD_PTR)&dwChecked, 0, 0);
         if ((WORD)dwChecked != 1)
         {
             BSAssertFail();
@@ -570,7 +566,7 @@ int QSP_GivePotionItem(int nCount, IGObj* pPlayer, const char* pszCodeName,
                        const char* pszRentCodeName)
 {
     DWORD dwResult = (DWORD)(DWORD_PTR)pszCodeName;
-    if (!GameReferenceData_FindB0CByName(pszRentCodeName, GetSingleton_CGameReferenceData()))
+    if (!GetSingleton_CGameReferenceData()->FindRentItem(pszRentCodeName))
         pPlayer->AddItem_EXT(0, pszCodeName, nCount, &dwResult, 0, 0, 0, 0, 0, 1, 0, 0);
     else
         pPlayer->AddItem_EXT(0, pszCodeName, nCount, &dwResult, 0, 0, 0, 0, 0, 1, 0,

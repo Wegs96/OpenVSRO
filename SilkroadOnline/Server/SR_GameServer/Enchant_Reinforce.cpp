@@ -87,7 +87,7 @@ inline int GetRefParam(const RefObjItem* pRef, int nIndex)
 
 inline RefMagicOptTables& GameRef_GetMagicOpt()
 {
-    return reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData())->m_MagicOpt;
+    return GetSingleton_CGameReferenceData()->m_MagicOpt;
 }
 
 // The target record back to the database (sub_9742D0 + AQ_BrutalQuery).
@@ -168,10 +168,17 @@ CEnchant* CreateEnchant(CGObjPC* pPC, BYTE byKind)
     return NULL;
 }
 
-// BUG(GS-790): the enchant objects are freed without a destructor (CEnchant has no virtual
-// one); the text of an avatar enchantment leaks.
+// CEnchant has no virtual destructor: the binary frees every enchant object with a plain
+// operator delete and leaks the text of an avatar enchantment. The avatar enchantment, the only
+// one with a member to destroy, is deleted through its own type.
 inline void FreeEnchant(CEnchant* pEnchant)
 {
+    CEnchant_EnchantAvatarItem* pAvatar = dynamic_cast<CEnchant_EnchantAvatarItem*>(pEnchant);
+    if (pAvatar)
+    {
+        delete pAvatar;
+        return;
+    }
     operator delete(pEnchant);
 }
 
@@ -732,8 +739,8 @@ void CEnchant_UpperReinforce::PostBindOption(DWORD* pdwFlags)
     {
         pJob->ReturnToPool();
         *pdwFlags = 0x40;
+        return;
     }
-    // BUG(GS-794): the job is posted even after it went back to the pool.
     if (!GameDBJob_Post(pJob, 1))
         *pdwFlags = 0x40;
 }

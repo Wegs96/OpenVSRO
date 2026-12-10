@@ -32,20 +32,20 @@
 #include "SR_GameServer/GameExtern.h"
 #include "SR_GameServer/Game.h"
 #include "SR_GameServer/GameWorldExtern.h"
-#include "SR_GameServer/GObj.h"              // GameReferenceData_FindFortressID
+#include "SR_GameServer/GObj.h"              // CReferenceData::FindFortressID
 #include "SR_GameServer/GObjPC.h"
 #include "NavMesh_new/RegionID.h"
 
-// The lookups of the game server's reference data (CGameReferenceData, GS121) that the game
+// The lookups of the game server's reference data (CReferenceData, GS121) that the game
 // uses: the maps are reached by their offsets until the class is ported.
 
 // The X / Z offset between two characters (sub_430AD0 with the regions of sub_485C10).
-static void ObjRelation_GetOffset(Vector3* pOut, CGObjChar* pFrom, CGObjChar* pTo)
+void CGObjChar::GetOffsetTo(Vector3* pOut, CGObjChar* pTo)
 {
     Vector3 vTo;
     Vector3 vFrom;
     const Vector3* pToPos = pTo->GetPlacePos();
-    const Vector3* pFromPos = pFrom->GetPlacePos();
+    const Vector3* pFromPos = GetPlacePos();
     vTo.x = pToPos->x;
     vTo.y = pToPos->y;
     vTo.z = pToPos->z;
@@ -53,8 +53,8 @@ static void ObjRelation_GetOffset(Vector3* pOut, CGObjChar* pFrom, CGObjChar* pT
     vFrom.y = pFromPos->y;
     vFrom.z = pFromPos->z;
     WORD awRegion[2];
-    const WORD* pToRegion = GObjChar_GetRegionID(pTo, &awRegion[0]);
-    const WORD* pFromRegion = GObjChar_GetRegionID(pFrom, &awRegion[1]);
+    const WORD* pToRegion = pTo->GetRegionID(&awRegion[0]);
+    const WORD* pFromRegion = GetRegionID(&awRegion[1]);
     RegionID::GetOffsetXZ(pOut, &vFrom, &vTo, pFromRegion, pToRegion);
 }
 
@@ -97,11 +97,11 @@ int CMainProcess::SendToShardManager(CMsg* pMsg)
             return nResult;
     }
     nResult = LogPrintf(0x2000000, "Trying to send msg invalid shardmanager session");
-    // BUG(GS-120): the packet is marked read but never given back to the pool.
     if (pMsg)
     {
         pMsg->SkipRemaining();
         nResult = (nResult & ~0xFFFF) | pMsg->GetWritePos();
+        g_pBSNet->ReleaseMsg(pMsg);             // the callers do not release it
     }
     return nResult;
 }
@@ -234,10 +234,9 @@ void CharDataVector_Release(std::vector<CharData>* pVector)
 }
 
 // sub_431590
-const BYTE* GameReferenceData_FindNearestStruct(const WORD* pRegion)
+const BYTE* CReferenceData::FindNearestStruct(const WORD* pRegion)
 {
-    CGameReferenceData* pRef = GetSingleton_CGameReferenceData();
-    RefByIDMap& map = *(RefByIDMap*)((BYTE*)pRef + 0xB8);
+    RefByIDMap& map = reinterpret_cast<RefByIDMap&>(m_mapTeleport);
     float fBest = REGION_FAR_DISTANCE;
     const BYTE* pBest = NULL;
     unsigned int nCount = map.size();
@@ -276,7 +275,7 @@ BOOL PCData::ApplyItemEntry(CGItem* pItem)
     PCData::ItemEntryMap::iterator it = m_mapItemEntry.find(nKey);
     if (it == m_mapItemEntry.end())
         return TRUE;
-    if (!PCDataItemEntry_Apply(pItem, &it->second))
+    if (!it->second.Apply(pItem))
         return FALSE;
     m_mapItemEntry.erase(it);
     return TRUE;
@@ -423,7 +422,7 @@ void CGObjRelationMgr::Notify(DWORD dwFlags)
             if (pObserver)
             {
                 Vector3 vOffset;
-                ObjRelation_GetOffset(&vOffset, m_pOwner, pObserver);
+                m_pOwner->GetOffsetTo(&vOffset, pObserver);
                 float fSquare = vOffset.y * vOffset.y + vOffset.x * vOffset.x
                               + vOffset.z * vOffset.z;
                 double dDistance = sqrt(fSquare);
@@ -454,7 +453,7 @@ void CGObjRelationMgr::Notify(DWORD dwFlags)
     if (pTarget)
     {
         Vector3 vOffset;
-        ObjRelation_GetOffset(&vOffset, m_pOwner, pTarget);
+        m_pOwner->GetOffsetTo(&vOffset, pTarget);
         float fLength = vOffset.Length();
         if (!((double)(DWORD)nRange < fLength))
             return;

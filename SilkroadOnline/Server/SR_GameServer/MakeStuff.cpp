@@ -102,7 +102,7 @@ inline DWORD GetItemParam(CGItem* pItem, int nIndex)
 inline const RefObjItem* FindRefItem(const std::string& strCodeName)
 {
     return reinterpret_cast<const RefObjItem*>(
-        GameReferenceData_FindObjByCodeName(GetSingleton_CGameReferenceData(), strCodeName));
+        GetSingleton_CGameReferenceData()->FindObjByCodeName(strCodeName));
 }
 
 inline MakeStuffItems& GetItems(CGObjPC* pPC)
@@ -133,10 +133,17 @@ inline PC_MAKESTUFF_ENTRY* NewEntry()
     return pEntry;
 }
 
-// BUG(GS-812): the make-stuff objects are freed without a destructor (j__free); the names of
-// CMakeStuff_ResolveMaterial leak.
+// CMakeStuff has no virtual destructor: the binary frees the make-stuff objects with j__free and
+// leaks the names of CMakeStuff_ResolveMaterial. That object, the only one with members to
+// destroy, is deleted through its own type.
 inline void FreeMakeStuff(CMakeStuff* pMakeStuff)
 {
+    CMakeStuff_ResolveMaterial* pResolve = dynamic_cast<CMakeStuff_ResolveMaterial*>(pMakeStuff);
+    if (pResolve)
+    {
+        delete pResolve;
+        return;
+    }
     operator delete(pMakeStuff);
 }
 
@@ -313,9 +320,12 @@ WORD CMakeStuff_ResolveMaterial::AddItem(CGItem* pItem, BYTE bySlot)
         return MAKESTUFF_ERR_ITEM;
     PC_MAKESTUFF_ENTRY* pEntry = NewEntry();
     WORD wTypeID;
-    // BUG(GS-810): the new entry leaks when the item is no 3-3-11-4.
+    // The refused item frees the new entry (the binary leaks it).
     if (!RefTypeID_Is_3_3_11_4(((CGObj*)pItem)->GetTID(&wTypeID)))
+    {
+        operator delete(pEntry);
         return MAKESTUFF_ERR_ITEM;
+    }
     pEntry->dwSlot = bySlot;
     pEntry->dw4 = (DWORD)pItem;
     pEntry->dw8 = pItem->GetStockCount();
@@ -521,9 +531,8 @@ WORD CMakeStuff_Compound::AddItem(CGItem* pItem, BYTE bySlot)
     if (!pItem)
         return MAKESTUFF_ERR_ITEM;
     BOOL bRecipe = FALSE;
-    PC_MAKESTUFF_ENTRY* pEntry = NewEntry();
     WORD wTypeID;
-    // BUG(GS-810): the new entry leaks on every refusal.
+    // The entry is made after the checks (the binary makes it first and leaks it on a refusal).
     if (RefTID_Is_3_3_11_3(*((CGObj*)pItem)->GetTID(&wTypeID)))
     {
         if (GetItems(m_pPC).size())
@@ -539,6 +548,7 @@ WORD CMakeStuff_Compound::AddItem(CGItem* pItem, BYTE bySlot)
     {
         return MAKESTUFF_ERR_ITEM;
     }
+    PC_MAKESTUFF_ENTRY* pEntry = NewEntry();
     pEntry->dwSlot = bySlot;
     pEntry->dw4 = (DWORD)pItem;
     pEntry->dw8 = pItem->GetStockCount();
@@ -752,7 +762,8 @@ BYTE CMakeStuff::PickParamByte(const RefObjItem* pRef)
         if (by)
             vecBytes.push_back(by);
     }
-    // BUG(GS-811): a Params[1] of 0 divides by zero.
+    if (vecBytes.empty())                       // a Params[1] of 0
+        return 0;
     size_t nPick = rand() % vecBytes.size();
     return vecBytes.at(nPick);
 }

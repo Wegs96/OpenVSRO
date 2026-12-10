@@ -39,6 +39,8 @@
 #include <strsafe.h>
 #include "BSLib/DB/Database.h"
 #include "NavMesh_new/RegionID.h"
+#include "SR_GameServer/Region.h"
+#include "SR_GameServer/DisplayWindow.h"
 #include "SR_GameServer/Guild.h"
 #include "SR_GameServer/WorldLayerObjContainer.h"
 #include "SR_GameServer/EventArg.h"             // CGameWorldMgr, CGameWorldLayer
@@ -246,7 +248,7 @@ BOOL CGObj::InitFortressID()
                            lstrlenA(pszName), "xxx", lstrlenA("xxx")) != CSTR_EQUAL)
         {
             m_dwFortressID =
-                GameReferenceData_FindFortressID(GetSingleton_CGameReferenceData(), strName);
+                GetSingleton_CGameReferenceData()->FindFortressID(strName);
         }
     }
     return TRUE;
@@ -270,7 +272,7 @@ void CGObj::Release()
     }
     if (m_pEventHandlerList)
     {
-        GObjEventHandlerList_Delete(&m_pEventHandlerList);
+        CGObjEventHandler::Delete(&m_pEventHandlerList);
         m_pEventHandlerList = NULL;
     }
     m_WorldContext.Clear();
@@ -470,7 +472,7 @@ int CGObj::MoveToPlace(GOBJ_PLACE place, BYTE byReason)
 // slot 222 instead (mode 3).
 BOOL CGObj::UpdatePlace(GOBJ_PLACE place, BYTE byReason)
 {
-    void* pRegion = NULL;
+    CRegion* pRegion = NULL;
     if (!place.dw00)
         return FALSE;
     BOOL bEnterRegion = FALSE;
@@ -499,9 +501,9 @@ BOOL CGObj::UpdatePlace(GOBJ_PLACE place, BYTE byReason)
         goto Commit;
     if (m_pRegion && !CanChangeRegion((DWORD)m_pRegion, (DWORD)pRegion))
         return FALSE;
-    if (!GameRegion_Enter(pRegion, this, m_pRegion))
+    if (!pRegion->CanEnter(this, (CRegion*)m_pRegion))
         return FALSE;
-    if (GameRegion_Slot11(pRegion))
+    if (pRegion->IsActive())
     {
         bSetRegion = TRUE;
         goto Commit;
@@ -527,7 +529,7 @@ Commit:
             BSAssertFail();
         if (bSetRegion == 1)
             SetRegion(pRegion);
-        void* pLink = GameRegion_GetLink(pRegion, cur);
+        void* pLink = pRegion->FindBlock(cur);
         if (!pLink)
             BSAssertFail();
         ChangeRegionLink(pLink, bSetRegion, byReason ? byReason : 4);
@@ -562,7 +564,7 @@ __int64* CGObj::GetWorldLayerData(const char* pszName)
     return pLayer->GetData(pszName);
 }
 
-// CGObj::vf151 (0x485100): eax is the layer slot's leftover (the slot returns nothing).
+// CGObj::vf151 (0x485100)
 void CGObj::SetWorldLayerData(const char* pszName, const __int64* pValue)
 {
     CGameWorldLayer* pLayer = m_WorldContext.m_pLayer;
@@ -757,7 +759,7 @@ void CGObj::WriteAvailableInteractions(DWORD dwArg1, CMsg* pMsg)
         pMsg->WriteBytes(&*it, 1);
     }
     if (HasAvailableInteraction(0x1C) == 1)
-        GObjSpawnInfo_Write(&m_SpawnInfo, pMsg);
+        m_SpawnInfo.Write(pMsg);
 }
 
 BOOL CGObj::HasAnyInteraction_8_28_9_30()
@@ -767,18 +769,17 @@ BOOL CGObj::HasAnyInteraction_8_28_9_30()
 }
 
 // ---------------------------------------------------------------------------------------------
-// CGObj: the event handler list (+0x144). Without a list slots 79 .. 83 return what the
-// original leaves in eax; 0 here.
+// CGObj: the event handler list (+0x144). Without a list slots 79 .. 83 return 0.
 
 // CGObj::vf78 (0x485F00)
 void* CGObj::RegisterEventHandler(DWORD dwArg1, DWORD dwArg2, DWORD dwArg3)
 {
     if (!m_pEventHandlerList)
     {
-        m_pEventHandlerList = GObjEventHandlerList_New();
-        GObjEventHandlerList_SetOwner(m_pEventHandlerList, this);
+        m_pEventHandlerList = CGObjEventHandler::New();
+        m_pEventHandlerList->SetOwner(this);
     }
-    return GObjEventHandlerList_Register(m_pEventHandlerList, dwArg1, dwArg2, dwArg3);
+    return m_pEventHandlerList->Register(dwArg1, dwArg2, dwArg3);
 }
 
 // CGObj::vf79 (0x485F40)
@@ -786,7 +787,7 @@ int CGObj::UnregisterEventHandler(DWORD dwArg1)
 {
     if (!m_pEventHandlerList)
         return 0;
-    return GObjEventHandlerList_Unregister(m_pEventHandlerList, dwArg1);
+    return m_pEventHandlerList->Unregister(dwArg1);
 }
 
 // CGObj::vf80 (0x485F90)
@@ -795,7 +796,7 @@ int CGObj::RaiseEvent(DWORD dwArg1, DWORD dwArg2, DWORD dwArg3, DWORD dwArg4)
     m_dwEventResult = 1;
     if (!m_pEventHandlerList)
         return 0;
-    return GObjEventHandlerList_RaiseEvent(m_pEventHandlerList, dwArg1, dwArg2, dwArg3, dwArg4);
+    return m_pEventHandlerList->RaiseEvent(dwArg1, dwArg2, dwArg3, dwArg4);
 }
 
 // CGObj::vf81 (0x485F60)
@@ -804,7 +805,7 @@ int CGObj::RaiseEvent2(int nEvent, int nArg2, void* pParam)
     m_dwEventResult = 1;
     if (!m_pEventHandlerList)
         return 0;
-    return GObjEventHandlerList_RaiseEvent2(m_pEventHandlerList, nEvent, nArg2, pParam);
+    return m_pEventHandlerList->RaiseEvent2(nEvent, nArg2, pParam);
 }
 
 // CGObj::vf83 (0x486080)
@@ -812,7 +813,7 @@ void* CGObj::RaiseEventSingle(DWORD dwArg1, DWORD dwArg2, DWORD dwArg3)
 {
     if (!m_pEventHandlerList)
         return NULL;
-    return GObjEventHandlerList_RaiseEventSingle(m_pEventHandlerList, dwArg1, dwArg2, dwArg3);
+    return m_pEventHandlerList->RaiseEventSingle(dwArg1, dwArg2, dwArg3);
 }
 
 // CGObj::vf148 (0x485FD0): the text at the place of the object on the display window (only
@@ -837,8 +838,8 @@ void CGObj::AddDisplayEffect(const char* pszFormat, ...)
     }
     if (!g_pDisplayWindowGame)
         BSAssertFail();
-    // BUG(GS-383): the formatted text is passed as the format of the display call.
-    DisplayWindowGame_AddEffect(g_pDisplayWindowGame, &GetPlace(), szText);
+    // The formatted text goes through "%s" (the binary passes it as the format).
+    g_pDisplayWindowGame->AddEffect(GetPlace(), "%s", szText);
 }
 
 RefTeleLink* CGObj::FindTeleportLink(DWORD dwTargetID)
@@ -929,26 +930,27 @@ void CGObj::DetachCustomTeleportCapability()
     OnCustomTeleportChanged();
 }
 
-BOOL GamePoint_IsValid(const GAME_POINT* pPoint)
+// sub_4864B0
+BOOL GAME_POINT::IsValid() const
 {
-    switch (pPoint->dw00)
+    switch (dw00)
     {
     case 0:
         return TRUE;
     case 1:
-        return pPoint->dw04 != 0;
+        return dw04 != 0;
     case 2:
-        return pPoint->wRegionID != 0;
+        return wRegionID != 0;
     default:
         return FALSE;
     }
 }
 
-BOOL GamePoint_GetTarget(Vector3* pPos, WORD* pwRegionID, const GAME_POINT* pPoint,
-                         WORD* pwWorld, CGObj* pObj)
+// sub_4864E0
+BOOL GAME_POINT::GetTarget(Vector3* pPos, WORD* pwRegionID, WORD* pwWorld, CGObj* pObj) const
 {
     WORD wWorld;
-    switch (pPoint->dw00)
+    switch (dw00)
     {
     case 0:
         // The teleport point: the original calls sub_4E0130 (0x48655A), not the death point.
@@ -957,16 +959,16 @@ BOOL GamePoint_GetTarget(Vector3* pPos, WORD* pwRegionID, const GAME_POINT* pPoi
         pwWorld[1] = 1;
         return TRUE;
     case 1:
-        ((const AJ_POINT_RECORD*)pPoint->dw04)->Get48(pPos, pwRegionID, &wWorld);
+        ((const AJ_POINT_RECORD*)dw04)->Get48(pPos, pwRegionID, &wWorld);
         pwWorld[0] = wWorld;
         pwWorld[1] = 1;
         return TRUE;
     case 2:
-        *(DWORD*)pwWorld = pPoint->dw08;
-        *pwRegionID = pPoint->wRegionID;
-        pPos->x = pPoint->x;
-        pPos->y = pPoint->y;
-        pPos->z = pPoint->z;
+        *(DWORD*)pwWorld = dw08;
+        *pwRegionID = wRegionID;
+        pPos->x = x;
+        pPos->y = y;
+        pPos->z = z;
         return TRUE;
     default:
         BSAssertFail();
@@ -992,7 +994,7 @@ BOOL GOBJ_SPAWN_X::Check(CGObj* pObj) const
         return FALSE;
     }
     // The trijob block of a player (+0x1FB4), tested against NULL as the original does.
-    BYTE* pTrijob = (BYTE*)&static_cast<CGObjPC*>(pObj)->m_Trijob;
+    PC_TRIJOB_BLOCK* pTrijob = &static_cast<CGObjPC*>(pObj)->m_Trijob;
     if ((nKind == GOBJ_SPAWN_TRADER || nKind == GOBJ_SPAWN_HUNTER ||
          nKind == GOBJ_SPAWN_THIEF || nKind == GOBJ_SPAWN_TRADER_THIEF) && !pTrijob)
     {
@@ -1002,13 +1004,13 @@ BOOL GOBJ_SPAWN_X::Check(CGObj* pObj) const
     switch (nKind)
     {
     case GOBJ_SPAWN_TRADER:
-        return TrijobBlock_GetType(pTrijob) == 1;
+        return pTrijob->GetJobType() == 1;
     case GOBJ_SPAWN_HUNTER:
-        return TrijobBlock_GetType(pTrijob) == 2;
+        return pTrijob->GetJobType() == 2;
     case GOBJ_SPAWN_THIEF:
-        return TrijobBlock_GetType(pTrijob) == 3;
+        return pTrijob->GetJobType() == 3;
     case GOBJ_SPAWN_TRADER_THIEF:
-        if (TrijobBlock_GetType(pTrijob) == 1 || TrijobBlock_GetType(pTrijob) == 3)
+        if (pTrijob->GetJobType() == 1 || pTrijob->GetJobType() == 3)
             return TRUE;
         return FALSE;
     case GOBJ_SPAWN_ID:
@@ -1092,7 +1094,7 @@ BOOL GOBJ_SPAWN_INFO::IsValid() const
         return FALSE;
     for (int i = 0; i < nCount; ++i)
     {
-        if (!GamePoint_IsValid(&vecPoint.at(i)))
+        if (!(&vecPoint.at(i))->IsValid())
             return FALSE;
     }
     return TRUE;
@@ -1130,44 +1132,44 @@ BOOL GOBJ_SPAWN_INFO::GetTarget(int nIndex, CGObj* pObj, WORD* pwWorld, WORD* pw
     int nCount = (int)vecPoint.size();
     if (nIndex < 0 || nIndex >= nCount || !x.Check(pObj))
         return FALSE;
-    GamePoint_GetTarget(pPos, pwRegionID, &vecPoint.at(nIndex), pwWorld, pObj);
+    (&vecPoint.at(nIndex))->GetTarget(pPos, pwRegionID, pwWorld, pObj);
     return TRUE;
 }
 
-void __stdcall GObjSpawnInfo_Write(GOBJ_SPAWN_INFO* pInfo, CMsg* pMsg)
+// sub_486AC0
+void GOBJ_SPAWN_INFO::Write(CMsg* pMsg) const
 {
-    BYTE byValue = (BYTE)pInfo->vecPoint.size();
+    BYTE byValue = (BYTE)vecPoint.size();
     pMsg->WriteBytes(&byValue, 1);
-    for (unsigned int i = 0; i < pInfo->vecPoint.size(); ++i)
+    for (unsigned int i = 0; i < vecPoint.size(); ++i)
     {
-        switch (pInfo->vecPoint.at(i).dw00)
+        switch (vecPoint.at(i).dw00)
         {
         case 0:
             byValue = 0;
             pMsg->WriteBytes(&byValue, 1);
             break;
         case 1:
-            if (!pInfo->vecPoint.at(i).dw04)
+            if (!vecPoint.at(i).dw04)
             {
                 BSAssertFail();
                 break;
             }
             byValue = 1;
             pMsg->WriteBytes(&byValue, 1);
-            // The code name of the point record (std::string at +4).
-            *pMsg << *(const std::string*)((const BYTE*)pInfo->vecPoint.at(i).dw04 + 4);
+            *pMsg << ((const AJ_POINT_RECORD*)vecPoint.at(i).dw04)->strCodeName;
             break;
         case 2:
             {
                 byValue = 2;
                 pMsg->WriteBytes(&byValue, 1);
-                pMsg->WriteBytes(&pInfo->vecPoint.at(i).wRegionID, 2);
+                pMsg->WriteBytes(&vecPoint.at(i).wRegionID, 2);
                 int nX = 0;
                 int nY = 0;
                 int nZ = 0;
-                nX = (int)pInfo->vecPoint.at(i).x;
-                nY = (int)pInfo->vecPoint.at(i).y;
-                nZ = (int)pInfo->vecPoint.at(i).z;
+                nX = (int)vecPoint.at(i).x;
+                nY = (int)vecPoint.at(i).y;
+                nZ = (int)vecPoint.at(i).z;
                 pMsg->WriteBytes(&nX, 4);
                 pMsg->WriteBytes(&nY, 4);
                 pMsg->WriteBytes(&nZ, 4);
@@ -1250,11 +1252,10 @@ void CGObj::WritePositionToStream(CByteStream* pStream)
 // ---------------------------------------------------------------------------------------------
 // Reference lookups
 
-DWORD GameReferenceData_FindFortressID(CGameReferenceData* pRef,
-                                       const std::string& strCodeName)
+DWORD CReferenceData::FindFortressID(const std::string& strCodeName)
 {
     const CReferenceData::RefSiegeFortressVector& vec =
-        ((CReferenceData*)pRef)->m_vecSiegeFortress;
+        m_vecSiegeFortress;
     for (CReferenceData::RefSiegeFortressVector::const_iterator it = vec.begin();
          it != vec.end(); ++it)
     {
@@ -1390,9 +1391,3 @@ BOOL CGObjFactory::Create()
 
 #undef GOBJ_TYPEID_TEST
 
-// LINKGAP pass: the former placeholder of GObjRelationMgr.h forwards to CGObj::GetRegionID
-// (sub_485C10, buffer in eax, object in ecx).
-const WORD* GObjChar_GetRegionID(CGObjChar* pChar, WORD* pBuffer)
-{
-    return pChar->GetRegionID(pBuffer);
-}

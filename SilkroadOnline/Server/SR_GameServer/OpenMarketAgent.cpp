@@ -210,14 +210,16 @@ BOOL openmarket_goods::IsExpiredAt(const TIMESTAMP_STRUCT* pTime) const
     return SecondsSinceEnd(EndDate, *pTime) > 1;
 }
 
-openmarket_goods* OpenMarketGoods_Alloc()
+// sub_4775E0
+openmarket_goods* openmarket_goods::New()
 {
     openmarket_goods* pGoods = g_OpenMarketGoodsPool.Alloc();
     pGoods->m_byInUse = 1;
     return pGoods;
 }
 
-void OpenMarketGoods_Release(openmarket_goods** ppGoods)
+// sub_4775F0
+void openmarket_goods::Delete(openmarket_goods** ppGoods)
 {
     if (!*ppGoods)
         return;
@@ -270,7 +272,7 @@ void OpenMarketContext::Clear()
         if (pGoods)
         {
             pGoods->Reset();
-            OpenMarketGoods_Release(&pGoods);
+            openmarket_goods::Delete(&pGoods);
         }
     }
     m_vecGoods.clear();
@@ -321,7 +323,7 @@ BOOL OpenMarketContext::EraseItem(int nPersnalID, const std::string& strCharName
     if (!pGoods)
         return FALSE;
     pGoods->Reset();
-    OpenMarketGoods_Release(&pGoods);
+    openmarket_goods::Delete(&pGoods);
     m_vecGoods.erase(it);
     return TRUE;
 }
@@ -361,7 +363,7 @@ void COpenMarketAgent::Clear()
         if (pGoods)
         {
             pGoods->Reset();
-            OpenMarketGoods_Release(&pGoods);
+            openmarket_goods::Delete(&pGoods);
         }
     }
     m_listGoods.clear();
@@ -369,7 +371,7 @@ void COpenMarketAgent::Clear()
 
 openmarket_goods* COpenMarketAgent::AddGoods(CGObjPC* pPC, const CInstanceOpenMarket* pRecord)
 {
-    openmarket_goods* pGoods = OpenMarketGoods_Alloc();
+    openmarket_goods* pGoods = openmarket_goods::New();
     if (!pGoods)
         return NULL;
     pGoods->CopyFromRecord(pPC, pRecord);
@@ -381,7 +383,7 @@ BYTE COpenMarketAgent::CalcFreeSlots(CGObjPC* pPC)
 {
     DWORD dwCount = (DWORD)m_listGoods.size();
     DWORD dwLimit = 10;
-    CTimedJob* pEntry = GObjServiceSet_FindByKind(pPC->vf374(), 11);
+    CTimedJob* pEntry = pPC->vf374()->FindByCategory(TIMED_JOB_OPEN_MARKET_TICKET);
     if (pEntry)
         dwLimit = pEntry->GetRecord()->GetData1() + 10;
     if (dwCount >= dwLimit)
@@ -413,7 +415,7 @@ BOOL COpenMarketAgent::RemoveGoods(int nPersnalID)
     if (it == m_listGoods.end())
         return FALSE;
     openmarket_goods* pGoods = *it;
-    OpenMarketGoods_Release(&pGoods);
+    openmarket_goods::Delete(&pGoods);
     m_listGoods.erase(it);
     return TRUE;
 }
@@ -422,7 +424,7 @@ BOOL COpenMarketAgent::RegisterGoods(CGObjPC* pPC, openmarket_goods* pGoods)
 {
     LONG lExtra = 0;
     int nUseCash = 0;
-    CTimedJob* pEntry = GObjServiceSet_FindByKind(pPC->vf374(), 11);
+    CTimedJob* pEntry = pPC->vf374()->FindByCategory(TIMED_JOB_OPEN_MARKET_TICKET);
     if (pEntry)
     {
         lExtra = pEntry->GetRecord()->GetData2();
@@ -478,9 +480,10 @@ WORD COpenMarketAgent::PutoutItemWithDBIDX(CGObjPC* pPC, DWORD dwPersnalID, Good
         return 3;
     if (!*it)
     {
-        // BUG(GS-331): the log reads JID and PersnalID through the NULL entry.
+        // The JID of the player and the requested PersnalID (the entry has none).
         LogPrintf(0x2000001, "##%s %d## Put out requested item is null. [JID:%d] [PersnalID:%d]",
-                  "COpenMarketAgent::PutoutItemWithDBIDX", 416, (*it)->JID, (*it)->PersnalID);
+                  "COpenMarketAgent::PutoutItemWithDBIDX", 416, GObj_Cast(pPC)->GetJID(),
+                  dwPersnalID);
         return 2;
     }
     if ((*it)->Status && (*it)->Status != 2)
@@ -515,11 +518,10 @@ WORD COpenMarketAgent::PutoutItemOverTime(CGObjPC* pPC, GoodsList* pOut)
         openmarket_goods* pGoods = *it;
         if (!pGoods)
         {
-            // BUG(GS-331): the log reads JID and PersnalID through the NULL entry.
+            // The JID of the player; the entry has no PersnalID (0).
             LogPrintf(0x2000001,
                       "##%s %d## Put out requested item is null. [JID:%d] [PersnalID:%d]",
-                      "COpenMarketAgent::PutoutItemOverTime", 468, pGoods->JID,
-                      pGoods->PersnalID);
+                      "COpenMarketAgent::PutoutItemOverTime", 468, GObj_Cast(pPC)->GetJID(), 0);
             return 2;
         }
         if (pGoods->Status != 2)
@@ -560,7 +562,7 @@ WORD COpenMarketAgent::PutoutItemOverTime(CGObjPC* pPC, GoodsList* pOut)
 
 BOOL COpenMarketAgent::OnServiceEnded(GoodsList* pOut, DWORD dwServiceRefID)
 {
-    const BYTE* pRef = (const BYTE*)((CReferenceData*)((GetSingleton_CGameReferenceData())))->FindRefObj(dwServiceRefID);
+    const BYTE* pRef = (const BYTE*)GetSingleton_CGameReferenceData()->FindRefObj(dwServiceRefID);
     if (!pRef)
         return FALSE;
     CTimeSpan spanService(0, 0, 0, reinterpret_cast<const RefObjItem*>(pRef)->Params[1].Param);
@@ -659,13 +661,13 @@ WORD COpenMarketAgent::ReceiptGoods(DWORD dwPersnalID, __int64* pnGold, GoodsLis
 // ---------------------------------------------------------------------------------------------
 // The services of the player
 
-CTimedJob* GObjServiceSet_FindByKind(CTimedJobManager* pSet, BYTE byKind)
+CTimedJob* CTimedJobManager::FindByCategory(BYTE byCategory)
 {
-    std::set<CTimedJob*>& set = pSet->m_setJobs;
+    std::set<CTimedJob*>& set = m_setJobs;
     for (std::set<CTimedJob*>::iterator it = set.begin(); it != set.end(); ++it)
     {
         CTimedJob* pEntry = *it;
-        if (pEntry->GetRecord()->GetCategory() == byKind)
+        if (pEntry->GetRecord()->GetCategory() == byCategory)
             return pEntry;
     }
     return NULL;

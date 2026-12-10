@@ -129,7 +129,7 @@ public:
     // sub_47BE40 (packet in eax, list in ebx; error, opcode, player pushed): the read cursor
     // of the packet is reset, the goods of the list (when given) are released; the error 2,
     // 0x7018 or 0x701D disconnects the player (reason 4), any other is answered with the
-    // opcode.
+    // opcode; without a player (the requester left) nothing is answered.
     static void OnRequestFailed(CMsg* pMsg, GoodsList* pGoods, WORD wError, WORD wOpcode,
                                 CGObjPC* pPC);
     // sub_47BEE0 (manager in eax; CharID, name, PersnalID pushed): the goods of the search
@@ -140,7 +140,7 @@ public:
     // results of the CharID (OpenMarketContext::EraseItem); FALSE without a context.
     BOOL EraseContextGoods(DWORD dwCharID, const std::string& strCharName, int nPersnalID);
     // sub_47BFC0 / sub_47C0D0 (manager in ecx; GameConfig SET_FEE_RATE / SELL_FEE_RATE): the
-    // numbers of the comma list become the rates of the tiers 0, 1, 2 ...
+    // numbers of the comma list become the rates of the tiers 0 .. 3 (more are ignored).
     void SetSetFeeRates(const char* pszValue);
     void SetSellFeeRates(const char* pszValue);
 
@@ -150,7 +150,7 @@ public:
     int             m_anSellFeeRate[4];     // +20 percent of the price per tier: 0, 3, 3, 3
 
 private:
-    // The setters' loop (no bound on the count of numbers).
+    // The setters' loop (at most four numbers).
     static void ParseFeeRates(const char* pszValue, int* pnRate);
 };
 

@@ -11,7 +11,7 @@
 
 class CGObjChar;
 
-class CGameReferenceData;
+class CReferenceData;
 
 class IGObj;
 
@@ -53,7 +53,6 @@ struct sEventReward
     // sub_92DBD0 (__stdcall): the items freed, the map emptied (see the bug there).
     ~sEventReward();
     // sub_92DCC0 (object in eax): the values zero, the map emptied (without freeing the items).
-    // eax is the map's head node; no caller reads it.
     void Clear();
 
     int         m_nGold;            // +00 dw08
@@ -327,11 +326,6 @@ int EventScript_LoadFiles();
 
 // 0xD6D580: the 1 KB text of RaiseEvent's "UNHANDLED QUEST EVENT" message.
 extern char g_szQuestDebugText[0x400];
-
-// sub_930750 (reference data in eax, event ID pushed): the reward items of the event (the map
-// +0xB58 of the reference data), NULL without them.
-std::map<DWORD, RefEventRewardItemsRow*>* GameRefData_FindEventRewardItems(
-    CGameReferenceData* pRef, DWORD dwEventID);
 
 
 class IGObj;

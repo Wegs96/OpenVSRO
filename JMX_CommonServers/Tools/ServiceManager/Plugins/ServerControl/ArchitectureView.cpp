@@ -181,8 +181,8 @@ static BOOL ParseExceptedShards(const char* pBuffer, DWORD dwSize,
                 dwLen = (DWORD)(CharNextA(pLine + dwLen) - pBuffer - dwPos);
             } while (pLine[dwLen] != '\r');
         }
-        // BUG(SMCSC-003): a line of 128 bytes or more overruns the line buffer.
-        memcpy(szLine, pLine, dwLen);
+        // At most 127 bytes of the line (the binary copies a longer line past the buffer).
+        memcpy(szLine, pLine, dwLen < sizeof(szLine) ? dwLen : sizeof(szLine) - 1);
         dwPos += dwLen + 2;
         dwLen = 0;
         std::string strName(szLine);
@@ -268,9 +268,9 @@ bool CArchitectureView::Create(HINSTANCE hInstance, HWND hParent)
     pFigure->clrSelected = GetNearestColor(hDC, RGB(0, 0, 255));
     CertDivisionList* pDivisionList = g_pSMArch->GetDivisionList();
     sprintf_s(szText, sizeof(szText), "^3Common[^0%s^3]",
-              SM_DivisionName(pDivisionList->front()));
+              (pDivisionList->front())->szName);
     pFigure->strTitle.assign(szText, strlen(szText));
-    sprintf_s(szText, sizeof(szText), "Common[%s]", SM_DivisionName(pDivisionList->front()));
+    sprintf_s(szText, sizeof(szText), "Common[%s]", (pDivisionList->front())->szName);
     pFigure->strName.assign(szText, strlen(szText));
     pFigure->bVisible = TRUE;
     pFigure->pDivision = pDivisionList->front();
@@ -299,9 +299,9 @@ bool CArchitectureView::Create(HINSTANCE hInstance, HWND hParent)
         pFigure->clrBorder = GetNearestColor(hDC, RGB(0, 0, 0));
         pFigure->clrSelected = GetNearestColor(hDC, RGB(0, 0, 255));
         sprintf_s(szText, sizeof(szText), "^3Shard[^0%d^3][^0%s^3]", pShard->wID,
-                  SM_ShardName(pShard));
+                  pShard->szName);
         pFigure->strTitle.assign(szText, strlen(szText));
-        sprintf_s(szText, sizeof(szText), "Shard[%s]", SM_ShardName(pShard));
+        sprintf_s(szText, sizeof(szText), "Shard[%s]", pShard->szName);
         pFigure->strName.assign(szText, strlen(szText));
         pFigure->bVisible = TRUE;
         m_listFigure.push_back(pFigure);
@@ -387,9 +387,9 @@ void CArchitectureView::RefreshShardTitles()
             continue;
         CERT_SHARD* pShard = pFigure->pShard;
         sprintf_s(szText, sizeof(szText), "^3Shard[^0%d^3][^0%s^3]", pShard->wID,
-                  SM_ShardName(pShard));
+                  pShard->szName);
         pFigure->strTitle.assign(szText, strlen(szText));
-        sprintf_s(szText, sizeof(szText), "Shard[%s]", SM_ShardName(pShard));
+        sprintf_s(szText, sizeof(szText), "Shard[%s]", pShard->szName);
         pFigure->strName.assign(szText, strlen(szText));
     }
 }
@@ -531,8 +531,8 @@ void CArchitectureView::DrawDivisionFigure(ARCH_FIGURE* pFigure)
     SM_DIVISION_STATUS* pStatus = g_pSMArch->GetDivisionStatus(pFigure->pDivision->byID);
     int x = pFigure->rc.left - m_ptScroll.x;
     int y = pFigure->rc.top - m_ptScroll.y;
-    // BUG(SMCSC-001): the title is the format string.
-    Gdi_TextOutColoredf(m_hMemDC, x + 24, y + 8, 0, pFigure->strTitle.c_str());
+    // The texts go through "%s" (the binary passes them as the format).
+    Gdi_TextOutColoredf(m_hMemDC, x + 24, y + 8, 0, "%s", pFigure->strTitle.c_str());
     DrawIconEx(m_hMemDC, x + 5, y + 5, m_ahAllRunningIcon[pStatus->bAllRunning], 16, 16, 0,
                NULL, DI_NORMAL);
     if (m_bDetailStatistics)
@@ -562,8 +562,8 @@ void CArchitectureView::DrawShardFigure(ARCH_FIGURE* pFigure)
     SM_SHARD_STATUS* pStatus = g_pSMArch->GetShardStatus(pShard->wID);
     int y = pFigure->rc.top - m_ptScroll.y;
     int x = pFigure->rc.left - m_ptScroll.x;
-    // BUG(SMCSC-001): the title is the format string.
-    Gdi_TextOutColoredf(m_hMemDC, x + 24, y + 8, 0, pFigure->strTitle.c_str());
+    // The texts go through "%s" (the binary passes them as the format).
+    Gdi_TextOutColoredf(m_hMemDC, x + 24, y + 8, 0, "%s", pFigure->strTitle.c_str());
     DrawIconEx(m_hMemDC, x + 5, y + 5, m_ahAllRunningIcon[pStatus->bAllRunning], 16, 16, 0,
                NULL, DI_NORMAL);
     const char* pszType;
@@ -579,8 +579,8 @@ void CArchitectureView::DrawShardFigure(ARCH_FIGURE* pFigure)
         pszType = "^5Hidden";
         break;
     default:
-        // BUG(SMCSC-004): another type prints the shard record as the text.
-        pszType = (const char*)pShard;
+        // Another type is "Unknown" (the original prints the shard record as the text).
+        pszType = "Unknown";
         break;
     }
     Gdi_TextOutColoredf(m_hMemDC, x + 5, y + 24, 0, "Service Type : %s", pszType);
@@ -610,8 +610,8 @@ void CArchitectureView::DrawMachineFigure(ARCH_FIGURE* pFigure)
 {
     int x = pFigure->rc.left - m_ptScroll.x;
     int y = pFigure->rc.top - m_ptScroll.y;
-    // BUG(SMCSC-001): the title is the format string.
-    Gdi_TextOutColoredf(m_hMemDC, x + 24, y + 8, 0, pFigure->strTitle.c_str());
+    // The texts go through "%s" (the binary passes them as the format).
+    Gdi_TextOutColoredf(m_hMemDC, x + 24, y + 8, 0, "%s", pFigure->strTitle.c_str());
     Gdi_TextOutColoredf(m_hMemDC, x + 5, y + 24, 0, "count: %d", pFigure->listMachine.size());
     DrawIconEx(m_hMemDC, x + 5, y + 5, m_ahAllRunningIcon[1], 16, 16, 0, NULL, DI_NORMAL);
     if (!pFigure->bExpanded)
@@ -630,7 +630,7 @@ void CArchitectureView::DrawMachineFigure(ARCH_FIGURE* pFigure)
             DrawIconEx(m_hMemDC, x + 5, yRow, m_ahStateIcon[pManager->nState], 32, 32, 0, NULL,
                        DI_NORMAL);
             Gdi_TextOutColoredf(m_hMemDC, x + 40, yRow, 0, "%02d:^4%s", pMachine->dwID,
-                                SM_MachineName(pMachine));
+                                pMachine->szName);
             if (pManager->nState)
             {
                 Gdi_TextOutColoredf(m_hMemDC, x + 40, yText, 0,
@@ -656,7 +656,7 @@ void CArchitectureView::DrawMachineFigure(ARCH_FIGURE* pFigure)
             SetBkMode(m_hMemDC, OPAQUE);
             SetBkColor(m_hMemDC, RGB(255, 0, 0));
             SetTextColor(m_hMemDC, RGB(255, 255, 255));
-            Gdi_TextOutColoredf(m_hMemDC, x + 40, yText, 0, " -> %s", SM_MachineName(pMachine));
+            Gdi_TextOutColoredf(m_hMemDC, x + 40, yText, 0, " -> %s", pMachine->szName);
         }
         SetBkMode(m_hMemDC, TRANSPARENT);
         SetTextColor(m_hMemDC, RGB(0, 0, 0));
@@ -1405,7 +1405,7 @@ LRESULT CArchitectureView::OnTimer(WPARAM /*wParam*/, LPARAM /*lParam*/)
             if (pBody->pShard &&
                 g_pSMArch->GetShardServiceType(pBody->pShard->wID) == SM_SHARD_SERVICE_HIDDEN)
                 continue;
-            if (pBody->pShard && IsExceptedShard(SM_ShardName(pBody->pShard)) == TRUE)
+            if (pBody->pShard && IsExceptedShard(pBody->pShard->szName) == TRUE)
                 continue;
             if (pBody->nState == SC_BODY_STATE_STANDBY ||
                 pBody->nState == SC_BODY_STATE_OPERATING)
@@ -1933,7 +1933,7 @@ void CArchitectureView::SuspectedUser(WORD wShardManagerID, DWORD dwCommand)
         {
             g_pSMNet->ReleaseMsg(pMsg);
             SMLog(SM_LOG_FATAL, "[ %d ]%s is not Standby and Operating", pManager->wShardID,
-                  SM_ShardName(pManager->pShard));
+                  pManager->pShard->szName);
         }
         return;
     }
@@ -2002,7 +2002,10 @@ BOOL CArchitectureView::LoadExceptedShards()
     DWORD dwSize = 0;
     if (!ReadExceptedShardFile(&pBuffer, &dwSize))
         return FALSE;
-    if (!ParseExceptedShards(pBuffer, dwSize, &m_setExceptedShard))
+    // The file buffer is freed after the parse (the binary keeps it).
+    BOOL bParsed = ParseExceptedShards(pBuffer, dwSize, &m_setExceptedShard);
+    operator delete(pBuffer);
+    if (!bParsed)
         return FALSE;
     for (std::set<std::string>::iterator it = m_setExceptedShard.begin();
          it != m_setExceptedShard.end(); ++it)

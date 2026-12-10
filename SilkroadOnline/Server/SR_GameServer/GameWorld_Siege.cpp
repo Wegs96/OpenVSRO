@@ -11,10 +11,10 @@
 #include "SR_GameServer/AsyncJobMgr.h"          // AJ_POINT_RECORD
 #include "SR_GameServer/EventArg.h"             // CGameWorldMgr, CGameWorldLayer
 #include "SR_GameServer/GameServerExtern.h"     // GetSingleton_CGameReferenceData
-#include "SR_GameServer/GameWorldExtern.h"      // GameReferenceData_PickFortressStruct
+#include "SR_GameServer/GameWorldExtern.h"      // CReferenceData::PickFortressStruct
 #include "SR_GameServer/GObjPC.h"
 #include "SR_GameServer/GObjPC_COSManager.h"   // m_pRide, GetCart
-#include "SR_GameServer/TJ_PenaltyKeeper.h"      // g_pRocTopManager
+#include "SR_GameServer/RocTopManager.h"
 #include "SR_GameServer/GObjRelationMgr.h"      // GameMsg_Alloc
 #include "SR_GameServer/Guild.h"
 #include "SR_GameServer/SiegeFortressCommon.h"
@@ -24,8 +24,8 @@
 #include "ServerCommon/ReferenceData.h"         // RefTeleportRow
 #include "SR_GameServer/Game.h"                 // CGame::RemoveObject
 #include "SR_GameServer/GameEventArg.h"
-#include "SR_GameServer/GameExtern.h"           // GameReferenceData_FindObjByCodeName
-#include "SR_GameServer/GItemMonsterCapsule.h"  // GameReferenceData_FindSkillByCodeName
+#include "SR_GameServer/GameExtern.h"           // CReferenceData::FindObjByCodeName
+#include "SR_GameServer/GItemMonsterCapsule.h"  // CReferenceData::FindSkillByCodeName
 #include "SR_GameServer/GObjChar.h"             // m_SkillBlock
 
 // GameWorldSiege.cpp: the members of CGameWorld_Siege (GameWorld.h) ported so far.
@@ -45,8 +45,9 @@ BOOL IsWarGuild(CSiegeFortress* pFortress, CGObjPC* pPC)
 
 const AJ_POINT_RECORD* PickFortressStruct(WORD wValue, BYTE byMode, DWORD dwFortressID)
 {
-    return reinterpret_cast<const AJ_POINT_RECORD*>(GameReferenceData_PickFortressStruct(
-        GetSingleton_CGameReferenceData(), wValue, byMode, dwFortressID));
+    return reinterpret_cast<const AJ_POINT_RECORD*>(GetSingleton_CGameReferenceData()->PickFortressStruct(wValue,
+                                                                                                          byMode,
+                                                                                                          dwFortressID));
 }
 
 }  // namespace
@@ -89,31 +90,31 @@ CGameWorld_Siege::~CGameWorld_Siege()
 }
 
 // CGameWorld_Siege::vf10
-int CGameWorld_Siege::Slot10(const WORD* pwWorldID, WORD wKind, DWORD a3, DWORD a4)
+int CGameWorld_Siege::Slot10(const WORD* pwWorldID, WORD wKind, DWORD dwArg1, DWORD dwArg2)
 {
     if (*pwWorldID != (WORD)m_pRef->ID)
         BSAssertFail();
     switch ((short)wKind)
     {
     case 0:
-        return Slot11(pwWorldID, a3, a4);
+        return Slot11(pwWorldID, dwArg1, dwArg2);
     case 1:
-        return Slot12(pwWorldID, a3, a4);
+        return Slot12(pwWorldID, dwArg1, dwArg2);
     case 2:
-        return Slot55(pwWorldID, a3, a4);
+        return Slot55(pwWorldID, dwArg1, dwArg2);
     case 3:
-        return Slot56(pwWorldID, a3, a4);
+        return Slot56(pwWorldID, dwArg1, dwArg2);
     case 4:
-        return Slot57(pwWorldID, a3, a4);
+        return Slot57(pwWorldID, dwArg1, dwArg2);
     case 5:
-        return Slot58(pwWorldID, a3, a4);
+        return Slot58(pwWorldID, dwArg1, dwArg2);
     default:
         return BSAssertFail();
     }
 }
 
 // CGameWorld_Siege::vf28
-float CGameWorld_Siege::Slot28()
+float CGameWorld_Siege::GetEntryUntouchableTime()
 {
     return 11.0f;
 }
@@ -150,11 +151,11 @@ BOOL CGameWorld_Siege::GetReturnPoint(CGObjPC* pPC, WORD* pwWorld, WORD* pwRegio
         }
         else if (pFortress->IsAllianceGuild(pPC->GetGuildID()))
         {
-            CGameReferenceData* pRef = GetSingleton_CGameReferenceData();
+            CReferenceData* pRef = GetSingleton_CGameReferenceData();
             GOBJ_POSITION pos;
             WORD wWorldID = pPC->GetWorldID(&pos)->wGameWorldID;
             pPoint = reinterpret_cast<const AJ_POINT_RECORD*>(
-                GameReferenceData_PickFortressStruct(pRef, wWorldID, 1, 0));
+                pRef->PickFortressStruct(wWorldID, 1, 0));
             bPoint = TRUE;
         }
         if (bPoint)
@@ -232,11 +233,11 @@ void CGameWorld_Siege::Slot38(DWORD dwPC)
 }
 
 // CGameWorld_Siege::vf39 / vf40: the players of layer 1 in the war; *pnUsers the object count.
-static int SiegeWorld_CountWarPlayers(CGameWorld_Siege* pWorld, int* pnUsers)
+int CGameWorld_Siege::CountWarPlayers(int* pnUsers)
 {
-    CGameWorldLayer* pLayer = pWorld->m_vecLayer.at(1);
+    CGameWorldLayer* pLayer = m_vecLayer.at(1);
     CSiegeFortress* pFortress = NULL;
-    if (!pLayer || !(pFortress = pWorld->GetFortress()))
+    if (!pLayer || !(pFortress = GetFortress()))
     {
         BSAssertFail();
         return -1;
@@ -261,14 +262,14 @@ static int SiegeWorld_CountWarPlayers(CGameWorld_Siege* pWorld, int* pnUsers)
 int CGameWorld_Siege::Slot39()
 {
     int nUsers;
-    int nCount = SiegeWorld_CountWarPlayers(this, &nUsers);
+    int nCount = CountWarPlayers(&nUsers);
     return nCount < 0 ? 0 : nCount;
 }
 
 int CGameWorld_Siege::Slot40()
 {
     int nUsers;
-    int nCount = SiegeWorld_CountWarPlayers(this, &nUsers);
+    int nCount = CountWarPlayers(&nUsers);
     return nCount < 0 ? 0 : nUsers - nCount;
 }
 
@@ -310,19 +311,19 @@ int CGameWorld_Siege::Slot44()
 }
 
 // CGameWorld_Siege::vf55
-int CGameWorld_Siege::Slot55(const WORD* /*pwWorldID*/, DWORD /*a2*/, DWORD /*a3*/)
+int CGameWorld_Siege::Slot55(const WORD* /*pwWorldID*/, DWORD /*dwArg1*/, DWORD /*dwArg2*/)
 {
     return Slot61(0);
 }
 
 // CGameWorld_Siege::vf56
-int CGameWorld_Siege::Slot56(const WORD* /*pwWorldID*/, DWORD /*a2*/, DWORD /*a3*/)
+int CGameWorld_Siege::Slot56(const WORD* /*pwWorldID*/, DWORD /*dwArg1*/, DWORD /*dwArg2*/)
 {
     return Slot61(2);
 }
 
 // CGameWorld_Siege::vf57
-int CGameWorld_Siege::Slot57(const WORD* /*pwWorldID*/, DWORD /*a2*/, DWORD /*a3*/)
+int CGameWorld_Siege::Slot57(const WORD* /*pwWorldID*/, DWORD /*dwArg1*/, DWORD /*dwArg2*/)
 {
     SetDword8C(180);
     DWORD dwTick = GetTickCount();
@@ -337,7 +338,7 @@ int CGameWorld_Siege::Slot57(const WORD* /*pwWorldID*/, DWORD /*a2*/, DWORD /*a3
 }
 
 // CGameWorld_Siege::vf58
-int CGameWorld_Siege::Slot58(const WORD* /*pwWorldID*/, DWORD /*a2*/, DWORD /*a3*/)
+int CGameWorld_Siege::Slot58(const WORD* /*pwWorldID*/, DWORD /*dwArg1*/, DWORD /*dwArg2*/)
 {
     return Slot61(1);
 }
@@ -432,9 +433,9 @@ int CGameWorld_Siege::StartSiege()
             continue;
         }
         DWORD dwWorldLayer = 0x10001;
-        CGameReferenceData* pRef = GetSingleton_CGameReferenceData();
+        CReferenceData* pRef = GetSingleton_CGameReferenceData();
         const AJ_POINT_RECORD* pPoint = reinterpret_cast<const AJ_POINT_RECORD*>(
-            GameReferenceData_PickFortressStruct(pRef, 1, 1, (DWORD)Slot32()));
+            pRef->PickFortressStruct(1, 1, (DWORD)Slot32()));
         if (!pPoint)
         {
             BSAssertFail();
@@ -452,9 +453,9 @@ int CGameWorld_Siege::StartSiege()
 // sub_601C90
 int CGameWorld_Siege::GetDefaultReturnPoint(WORD* pwWorld, WORD* pwRegion, Vector3* pPos)
 {
-    CGameReferenceData* pRef = GetSingleton_CGameReferenceData();
+    CReferenceData* pRef = GetSingleton_CGameReferenceData();
     const AJ_POINT_RECORD* pPoint = reinterpret_cast<const AJ_POINT_RECORD*>(
-        GameReferenceData_PickFortressStruct(pRef, 1, 1, (DWORD)Slot32()));
+        pRef->PickFortressStruct(1, 1, (DWORD)Slot32()));
     if (!pPoint)
         return 0;
     pPoint->Get48(pPos, pwRegion, pwWorld);
@@ -598,8 +599,8 @@ void CGameWorld_Siege::Update()
 // CGameWorld_RocFront (chunk 80)
 
 // sub_5EE6B0 (shared with CGameWorld_RocTop::Slot10)
-int CGameWorld_RocFront::Slot10(const WORD* pwWorldID, WORD /*wKind*/, DWORD /*a3*/,
-                                DWORD /*a4*/)
+int CGameWorld_RocFront::Slot10(const WORD* pwWorldID, WORD /*wKind*/, DWORD /*dwArg1*/,
+                                DWORD /*dwArg2*/)
 {
     if ((DWORD)*pwWorldID != (DWORD)m_pRef->ID)
     {
@@ -676,8 +677,7 @@ inline BOOL IsRocCodeName(CGObj* pObj, const char* pszName)
 // Util_StrCmpNoCase); NULL without the structure reference or its teleport.
 const RefTeleportRow* FindRocGateTeleport(const char* pszGate, const char* pszLink)
 {
-    const RefObjCommon* pRef = (const RefObjCommon*)GameReferenceData_FindObjByCodeName(
-        GetSingleton_CGameReferenceData(), std::string(pszGate));
+    const RefObjCommon* pRef = (const RefObjCommon*)GetSingleton_CGameReferenceData()->FindObjByCodeName(std::string(pszGate));
     if (!pRef || !pRef->pTeleport)
         return NULL;
     if (Util_StrCmpNoCase(pRef->pTeleport->CodeName128.c_str(), pszLink))
@@ -718,7 +718,7 @@ int SpawnRocQuestTeleport(CGObj* pVictim, CGObj* pKiller, GOBJ_PLACE place,
     GOBJ_SPAWN_INFO info;
     GAME_POINT aPoint[5];
     for (int i = 0; i < 5; ++i)
-        GamePoint_InitTarget(&aPoint[i]);
+        aPoint[i].InitTarget();
     aPoint[0].dw00 = 2;
     aPoint[0].dw08 = MAKELONG(1, 1);
     aPoint[0].wRegionID = wRegionID;
@@ -851,8 +851,7 @@ int OnUpdate::Handle(CGameEventArg* pArg)
         CGObj* pUser = it->second;
         if (!pUser)
             continue;
-        const RefObjCommon* pRef = (const RefObjCommon*)GameReferenceData_FindObjByCodeName(
-            GetSingleton_CGameReferenceData(), std::string("STORE_ROC_FRONT_GATE"));
+        const RefObjCommon* pRef = (const RefObjCommon*)GetSingleton_CGameReferenceData()->FindObjByCodeName(std::string("STORE_ROC_FRONT_GATE"));
         if (!pRef || !pRef->pTeleport)
             return 0;
         if (Util_StrCmpNoCase(pRef->pTeleport->CodeName128.c_str(), "GATE_RC_ROC_FRONT_GATE"))
@@ -994,7 +993,7 @@ CGameWorld_RocTop::~CGameWorld_RocTop()
 }
 
 // sub_5EE6B0 (shared slot 10)
-int CGameWorld_RocTop::Slot10(const WORD* pwWorldID, WORD /*wKind*/, DWORD /*a3*/, DWORD /*a4*/)
+int CGameWorld_RocTop::Slot10(const WORD* pwWorldID, WORD /*wKind*/, DWORD /*dwArg1*/, DWORD /*dwArg2*/)
 {
     if ((DWORD)*pwWorldID != (DWORD)m_pRef->ID)
     {
@@ -1120,7 +1119,7 @@ BYTE CGameWorld_RocTop::CheckWorldLayer(const WORD* pwWorldLayer)
 }
 
 // CGameWorld_RocTop::vf48
-int CGameWorld_RocTop::Slot48()
+int CGameWorld_RocTop::IsCosRidingAllowed()
 {
     if (!m_pRef)
         return 1;
@@ -1327,8 +1326,7 @@ int OnTimer_Second::Handle(CGameEventArg* pArg)
         return 2;
     if (IsRocCodeName(pObj, "MOB_RM_ROC"))
     {
-        const RefSkill* pSkill = GameReferenceData_FindSkillByCodeName(
-            GetSingleton_CGameReferenceData(), std::string("MSKILL_RM_ROC_ATTACK10"));
+        const RefSkill* pSkill = GetSingleton_CGameReferenceData()->FindSkillByCodeName(std::string("MSKILL_RM_ROC_ATTACK10"));
         if (!pSkill)
             BSAssertFail();
         CGObjChar* pRoc = (CGObjChar*)(DWORD_PTR)*GetRocData(pObj, "RocTop_pRocObject");
@@ -1337,7 +1335,7 @@ int OnTimer_Second::Handle(CGameEventArg* pArg)
             BSAssertFail();
             return 2;
         }
-        pRoc->m_SkillBlock.UseSkill(reinterpret_cast<const CSkillData*>(pSkill), 0, 0);
+        pRoc->m_SkillBlock.UseSkill(pSkill, 0, 0);
     }
     return 4;
 }

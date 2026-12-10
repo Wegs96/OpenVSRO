@@ -16,6 +16,7 @@
 #include "SR_GameServer/GameExtern.h"          // g_wGameServerIndex
 #include "SR_GameServer/GameServerExtern.h"    // GetSingleton_CMap
 #include "SR_GameServer/GameWorld.h"
+#include "SR_GameServer/WorldMap.h"             // CWorldMap::m_wServerIndex
 #include "SR_GameServer/GameWorldExtern.h"     // g_pRegionManager, CGObj::GetPlace
 #include "SR_GameServer/GItem.h"               // CMap::FitPlace
 #include "SR_GameServer/GObj.h"
@@ -25,7 +26,7 @@
 #include "NavMesh_new/RegionManagerBody.h"
 #include "SR_GameServer/EventArg.h"
 #include "SR_GameServer/BoxOffice.h"
-#include "SR_GameServer/GObjExtern.h"          // GameReferenceData_GetLevelData
+#include "SR_GameServer/GObjExtern.h"          // CReferenceData::GetLevelData
 #include "BSLib/DB/Database.h"                   // CDBTable::FreeRecord
 #include "ServerCommon/PoolObject.h"
 #include "ServerCommon/RefDataMisc.h"            // RefTID_Is_1_2_4 / 1_2_5
@@ -45,50 +46,10 @@
 #include "SR_GameServer/GObjChar.h"              // CGObjChar::StopMove
 #include "SR_GameServer/WorldContextController.h"
 
-// sub_5ECFB0. Not a CWicket member (the wicket's +8 is its world key); the object's +8 is read
-// through the pointer until its class is known.
-BOOL Wicket_IsOnThisServer(const void* pObj)
+// sub_5ECFB0
+BOOL CGameWorld::IsOnThisServer() const
 {
-    const WICKET_TARGET* pTarget = *(const WICKET_TARGET* const*)((const BYTE*)pObj + 8);
-    return pTarget && pTarget->wServerIndex == g_wGameServerIndex;
-}
-
-// The members of a layer that GiveExp*Members rewards; bAlliance: the alliance ID with a guild.
-static void GameWorld_GiveExpToMembers(CGameWorldLayer* pLayer, BOOL bAlliance, DWORD dwID,
-                                       __int64 nMultiplier)
-{
-    GObjUserMap* pUsers = pLayer->GetUsers();
-    for (GObjUserMap::iterator it = pUsers->begin(); it != pUsers->end(); ++it)
-    {
-        CGObj* pObj = it->second;
-        if (!pObj || !pObj->IsPC())
-            continue;
-        CGObjPC* pPC = dynamic_cast<CGObjPC*>(pObj);
-        if (!pPC)
-            continue;
-        if (bAlliance)
-        {
-            if (!pPC->GetGuildID() || pPC->GetAllianceID() != dwID)
-                continue;
-        }
-        else if (pPC->GetGuildID() != dwID)
-        {
-            continue;
-        }
-        CGameReferenceData* pRef = GetSingleton_CGameReferenceData();
-        BYTE byLevel = GObj_Cast(pPC)->GetLevel();
-        // j_STL_vector_Xran_12 (0x411130): the level row.
-        const BYTE* pLevel = GameReferenceData_GetLevelData(pRef, byLevel);
-        if (!pLevel)
-        {
-            BSAssertFail();
-            return;
-        }
-        __int64 nExp = (__int64)*(const DWORD*)(pLevel + 0x1C) * nMultiplier;
-        // The sixth argument is a stale stack DWORD in the binary (slot 92 takes 0x18 bytes, five
-        // are pushed); 0 here.
-        GObj_Cast(pPC)->OffsetExpPoint(0, 0, 0, (int)(DWORD)nExp, (int)(DWORD)(nExp >> 32), 0);
-    }
+    return m_pWorldMap && m_pWorldMap->m_wServerIndex == g_wGameServerIndex;
 }
 
 // sub_5ECCE0
@@ -100,7 +61,7 @@ void CGameWorld::GiveExpToGuildMembers(WORD wLayerID, DWORD dwGuildID, __int64 n
         BSAssertFail();
         return;
     }
-    GameWorld_GiveExpToMembers(pLayer, FALSE, dwGuildID, nMultiplier);
+    pLayer->GiveExpToMembers(FALSE, dwGuildID, nMultiplier);
 }
 
 // sub_5ECE20
@@ -113,7 +74,7 @@ void CGameWorld::GiveExpToAllianceMembers(WORD wLayerID, DWORD dwAllianceID,
         BSAssertFail();
         return;
     }
-    GameWorld_GiveExpToMembers(pLayer, TRUE, dwAllianceID, nMultiplier);
+    pLayer->GiveExpToMembers(TRUE, dwAllianceID, nMultiplier);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -263,7 +224,7 @@ CGameWorldLayer* CGameWorld::InitLayers()
 // CGameWorld::vf03
 void CGameWorld::CollectStartPositions()
 {
-    CReferenceData* pRefData = (CReferenceData*)GetSingleton_CGameReferenceData();
+    CReferenceData* pRefData = GetSingleton_CGameReferenceData();
     CReferenceData::RefInstanceWorldStartPosVector& vecPos =
         pRefData->m_vecInstanceWorldStartPos;
     for (CReferenceData::RefInstanceWorldStartPosVector::iterator it = vecPos.begin();
@@ -276,7 +237,7 @@ void CGameWorld::CollectStartPositions()
 
 // CGameWorld::vf04. Slot 0 is freed through its slot pointer (the slot becomes NULL); the
 // other layers through a copy (their slots keep the pointer until the vector is emptied).
-int CGameWorld::Release()
+void CGameWorld::Release()
 {
     if (m_pRef)
     {
@@ -302,7 +263,6 @@ int CGameWorld::Release()
     }
     m_pWorldMap = NULL;
     m_pRef = NULL;
-    return 0;
 }
 
 // CGameWorld::vf05. The count is taken once.
@@ -472,9 +432,9 @@ void* CGameWorld::SpawnObject(DWORD dwWorldRegion, int nOwner, const BYTE* pRefO
         }
         if (!pObj->m_pRecord)
         {
-            // BUG(GS-2171): pData is NULL here (cleared once the object was made), so the test
-            // below reads address 4 and crashes; pTable stays NULL on the COS path, so a
-            // record of the local data goes to CDBTable::FreeRecord on a NULL table first.
+            // The local record goes back to the COS table (7) that made it and the test skips the
+            // cleared pData (the original frees it through the NULL pTable of the COS path and
+            // reads address 4).
             if (pData && pData->m_pRecord)
             {
                 pTable->FreeRecord(pData->m_pRecord);
@@ -482,10 +442,10 @@ void* CGameWorld::SpawnObject(DWORD dwWorldRegion, int nOwner, const BYTE* pRefO
             }
             else if (localData.m_pRecord)
             {
-                pTable->FreeRecord(localData.m_pRecord);                    // sub_972210
+                GetSingleton_CShardDB()->GetTable(7)->FreeRecord(localData.m_pRecord); // sub_972210
                 localData.m_pRecord = NULL;
             }
-            if (pData->m_pRecord || localData.m_pRecord)
+            if ((pData && pData->m_pRecord) || localData.m_pRecord)
                 BSAssertFail();
         }
         else
@@ -532,12 +492,12 @@ void CGameWorld::SetWorldMap(CWorldMap* pMap)
 }
 
 // CGameWorld::vf10. Another kind is asserted; eax is then the assert's leftover (0 here).
-int CGameWorld::Slot10(const WORD* pwWorldID, WORD wKind, DWORD a3, DWORD a4)
+int CGameWorld::Slot10(const WORD* pwWorldID, WORD wKind, DWORD dwArg1, DWORD dwArg2)
 {
     if (!wKind)
-        return Slot11(pwWorldID, a3, a4);
+        return Slot11(pwWorldID, dwArg1, dwArg2);
     if (wKind == 1)
-        return Slot12(pwWorldID, a3, a4);
+        return Slot12(pwWorldID, dwArg1, dwArg2);
     BSAssertFail();
     return 0;
 }
@@ -702,7 +662,8 @@ void CGameWorld::SendToAll(CMsg* pMsg)
         s_WorldAgentMsg.Send(pMsg);
 }
 
-// CGameWorld::vf25
+// CGameWorld::vf25. The message is released on every path (the binary leaks it without the
+// layer).
 int CGameWorld::SendToInstance(WORD wLayerID, CMsg* pMsg)
 {
     s_WorldAgentMsg.Reset();
@@ -710,6 +671,7 @@ int CGameWorld::SendToInstance(WORD wLayerID, CMsg* pMsg)
     if (!pLayer)
     {
         BSAssertFail();
+        g_pBSNet->ReleaseMsg(pMsg);
         return 2;
     }
     int nCount = GameWorld_AddLayerClients(pLayer, SEND_ALL, 0,
@@ -735,7 +697,7 @@ BYTE CGameWorld::GetEntryKind(CGObjPC* pPC, DWORD* pdwInstance)
 }
 
 // CGameWorld::vf28 (fld 6.0)
-float CGameWorld::Slot28()
+float CGameWorld::GetEntryUntouchableTime()
 {
     return 6.0f;
 }
@@ -869,12 +831,12 @@ WORD CGameWorld::CreateRelayEntry(CGObjPC* pPC, DWORD* pdwInstance)
 // sub_5ECF80 (assert, 0), ReturnConst_1_3 0x5ECFD0 (1), ReturnConst_0 0x4A66C0 (0, ret 0xC).
 
 // Slots 11 / 12: nullsub_7. The binary leaves eax as the caller (slot 10) had it; 0 here.
-int CGameWorld::Slot11(const WORD* /*pwWorldID*/, DWORD /*a2*/, DWORD /*a3*/)
+int CGameWorld::Slot11(const WORD* /*pwWorldID*/, DWORD /*dwArg1*/, DWORD /*dwArg2*/)
 {
     return 0;
 }
 
-int CGameWorld::Slot12(const WORD* /*pwWorldID*/, DWORD /*a2*/, DWORD /*a3*/)
+int CGameWorld::Slot12(const WORD* /*pwWorldID*/, DWORD /*dwArg1*/, DWORD /*dwArg2*/)
 {
     return 0;
 }
@@ -886,7 +848,7 @@ BOOL CGameWorld::CheckEquipItem(CGItem* /*pItem*/)
 }
 
 // Slot 19: ReturnConst_0_6.
-int CGameWorld::Slot19()
+int CGameWorld::IsSiegeDungeon()
 {
     return 0;
 }
@@ -926,7 +888,7 @@ int CGameWorld::Slot37()
 }
 
 // Slot 38: nullsub_4 (ret 4).
-void CGameWorld::Slot38(DWORD /*a1*/)
+void CGameWorld::Slot38(DWORD /*dwArg*/)
 {
 }
 
@@ -974,12 +936,12 @@ BYTE CGameWorld::CheckWorldLayer(const WORD* /*pwWorldLayer*/)
 }
 
 // Slot 48: ReturnConst_1_3; slot 49: ReturnConst_0_6.
-int CGameWorld::Slot48()
+int CGameWorld::IsCosRidingAllowed()
 {
     return 1;
 }
 
-int CGameWorld::Slot49()
+int CGameWorld::IsUserCountingOnTemple()
 {
     return 0;
 }
@@ -991,12 +953,12 @@ int CGameWorld::GetEntryPoint(CGObjPC* /*pPC*/, WORD* /*pwWorldID*/, GOBJ_ENTRY_
 }
 
 // Slots 52 / 53: ReturnConst_0_6.
-int CGameWorld::Slot52()
+int CGameWorld::IsUniqueSpawnMsgControlled()
 {
     return 0;
 }
 
-int CGameWorld::Slot53()
+int CGameWorld::IsNoSpawnOverMaxLevel()
 {
     return 0;
 }
@@ -1005,8 +967,8 @@ int CGameWorld::Slot53()
 // CGameWorld_Chins (chunk 93; the constructor 0x5EEFC0 and destructor 0x5EF040 are inline)
 
 // sub_5EE6B0 (folded with CGameWorld_RocTop::Slot10)
-int CGameWorld_Chins::Slot10(const WORD* pwWorldID, WORD /*wKind*/, DWORD /*a3*/,
-                             DWORD /*a4*/)
+int CGameWorld_Chins::Slot10(const WORD* pwWorldID, WORD /*wKind*/, DWORD /*dwArg1*/,
+                             DWORD /*dwArg2*/)
 {
     if ((DWORD)*pwWorldID != (DWORD)m_pRef->ID)
         return BSAssertFail();
@@ -1019,13 +981,11 @@ int CGameWorld_Chins::Slot10(const WORD* pwWorldID, WORD /*wKind*/, DWORD /*a3*/
 // TriggeredActorStep::SetParam (sub_411F90) in the order the helpers below use.
 
 // A step of the type "MobShower": the monster, the count and the place.
-static TriggeredActorStep* ChinsFloor_AddMobShower(CTriggeredActor* pActor,
-                                                   const char* pszCodeName,
-                                                   const char* pszCount, const char* pszRegion,
-                                                   const char* pszX, const char* pszY,
-                                                   const char* pszZ)
+TriggeredActorStep* CTriggeredActor::AddMobShowerStep(const char* pszCodeName, const char* pszCount,
+                                                      const char* pszRegion, const char* pszX,
+                                                      const char* pszY, const char* pszZ)
 {
-    TriggeredActorStep* pStep = pActor->AddStep();
+    TriggeredActorStep* pStep = AddStep();
     pStep->SetParam("MobShower", "Type");
     pStep->SetParam(pszCodeName, "CodeName");
     pStep->SetParam(pszCount, "Count");
@@ -1037,13 +997,15 @@ static TriggeredActorStep* ChinsFloor_AddMobShower(CTriggeredActor* pActor,
 }
 
 // A step of the type "RuntimePortal": the target instance, the place and the target place.
-static TriggeredActorStep* ChinsFloor_AddPortal(CTriggeredActor* pActor, const char* pszTarget,
-                                                const char* pszRegion, const char* pszX,
-                                                const char* pszY, const char* pszZ,
-                                                const char* pszDestRegion, const char* pszDestX,
-                                                const char* pszDestY, const char* pszDestZ)
+TriggeredActorStep* CTriggeredActor::AddRuntimePortalStep(const char* pszTarget,
+                                                          const char* pszRegion, const char* pszX,
+                                                          const char* pszY, const char* pszZ,
+                                                          const char* pszDestRegion,
+                                                          const char* pszDestX,
+                                                          const char* pszDestY,
+                                                          const char* pszDestZ)
 {
-    TriggeredActorStep* pStep = pActor->AddStep();
+    TriggeredActorStep* pStep = AddStep();
     pStep->SetParam("RuntimePortal", "Type");
     pStep->SetParam(pszTarget, "CodeName");
     pStep->SetParam("1", "Count");
@@ -1060,11 +1022,10 @@ static TriggeredActorStep* ChinsFloor_AddPortal(CTriggeredActor* pActor, const c
 
 // The "Initialize" command of each actor name, in order (operator new 0x38; a failed new
 // queues NULL, which PushCommand asserts).
-static void ChinsFloor_PushInitialize(CTriggeredActorMgr* pMgr, const char* const* ppszActor,
-                                      int nCount)
+void CTriggeredActorMgr::PushInitialize(const char* const* ppszActor, int nCount)
 {
     for (int i = 0; i < nCount; ++i)
-        pMgr->PushCommand(new TriggeredActorCommand("Initialize", ppszActor[i]));
+        PushCommand(new TriggeredActorCommand("Initialize", ppszActor[i]));
 }
 
 // CGameWorld_Chins_Floor5::vf47 (0x5EF090): the four guardians (east, south, west, north, one
@@ -1104,9 +1065,10 @@ BYTE CGameWorld_Chins_Floor5::CheckWorldLayer(const WORD* pwWorldLayer)
             BSAssertFail();
             return 0;
         }
-        TriggeredActorStep* pStep = ChinsFloor_AddMobShower(
-            pActor, s_aGuardian[i].pszCodeName, "1", "-32765", s_aGuardian[i].pszX,
-            s_aGuardian[i].pszY, s_aGuardian[i].pszZ);
+        TriggeredActorStep* pStep = pActor->AddMobShowerStep(s_aGuardian[i].pszCodeName, "1",
+                                                             "-32765", s_aGuardian[i].pszX,
+                                                             s_aGuardian[i].pszY,
+                                                             s_aGuardian[i].pszZ);
         pStep->SetParam("Chins_Floor5_FlameMaster", "Trigger");
     }
 
@@ -1117,8 +1079,8 @@ BYTE CGameWorld_Chins_Floor5::CheckWorldLayer(const WORD* pwWorldLayer)
         BSAssertFail();
         return 0;
     }
-    TriggeredActorStep* pStep = ChinsFloor_AddMobShower(pActor, "MOB_TQ_FLAMEMASTER", "1",
-                                                        "-32765", "-1210", "-51", "-932");
+    TriggeredActorStep* pStep = pActor->AddMobShowerStep("MOB_TQ_FLAMEMASTER", "1", "-32765",
+                                                         "-1210", "-51", "-932");
     pStep->SetParam("Chins_Floor5_East", "NeededTrigger1");
     pStep->SetParam("Chins_Floor5_West", "NeededTrigger2");
     pStep->SetParam("Chins_Floor5_North", "NeededTrigger3");
@@ -1159,14 +1121,14 @@ BYTE CGameWorld_Chins_Floor5::CheckWorldLayer(const WORD* pwWorldLayer)
             sprintf_s(szY, sizeof(szY), "%d", s_aSpot[s_aOrder[nOrder][i]][1]);
             sprintf_s(szZ, sizeof(szZ), "%d", s_aSpot[s_aOrder[nOrder][i]][2]);
         }
-        ChinsFloor_AddPortal(pPortal, "Chins_Floor6", "-32765", szX, szY, szZ, "-32766",
-                             s_aDest[i][0], s_aDest[i][1], s_aDest[i][2]);
+        pPortal->AddRuntimePortalStep("Chins_Floor6", "-32765", szX, szY, szZ, "-32766",
+                                      s_aDest[i][0], s_aDest[i][1], s_aDest[i][2]);
     }
 
     static const char* const s_aStart[4] = {
         "Chins_Floor5_East", "Chins_Floor5_West", "Chins_Floor5_North", "Chins_Floor5_South",
     };
-    ChinsFloor_PushInitialize(pMgr, s_aStart, 4);
+    pMgr->PushInitialize(s_aStart, 4);
     return 1;
 }
 
@@ -1192,7 +1154,7 @@ BYTE CGameWorld_Chins_Floor6::CheckWorldLayer(const WORD* pwWorldLayer)
         BSAssertFail();
         return 0;
     }
-    ChinsFloor_AddMobShower(pActor, "MOB_TQ_BLACKSNAKE", "1", "-32766", "8207", "132", "-10")
+    pActor->AddMobShowerStep("MOB_TQ_BLACKSNAKE", "1", "-32766", "8207", "132", "-10")
         ->SetParam("Chins_Floor6_Portal1", "Trigger");
 
     pActor = pMgr->CreateActor(dwWorldLayer, "WaveSpawner", "Chins_Floor6_South");
@@ -1207,8 +1169,7 @@ BYTE CGameWorld_Chins_Floor6::CheckWorldLayer(const WORD* pwWorldLayer)
     };
     TriggeredActorStep* pStep = NULL;
     for (int i = 0; i < 4; ++i)
-        pStep = ChinsFloor_AddMobShower(pActor, s_aSouth[i], "1", "-32766", "-17", "132",
-                                        "-8213");
+        pStep = pActor->AddMobShowerStep(s_aSouth[i], "1", "-32766", "-17", "132", "-8213");
     pStep->SetParam("Chins_Floor6_Portal2", "Trigger");
 
     pActor = pMgr->CreateActor(dwWorldLayer, "WaveSpawner", "Chins_Floor6_West");
@@ -1225,8 +1186,7 @@ BYTE CGameWorld_Chins_Floor6::CheckWorldLayer(const WORD* pwWorldLayer)
         "MOB_TQ_SNAKEMAN_CLON",      "MOB_TQ_SNAKEDEMON",       "MOB_TQ_SNAKEMAN",
     };
     for (int i = 0; i < 15; ++i)
-        pStep = ChinsFloor_AddMobShower(pActor, s_aWest[i], "5", "-32766", "-8199", "132",
-                                        "25");
+        pStep = pActor->AddMobShowerStep(s_aWest[i], "5", "-32766", "-8199", "132", "25");
     pStep->SetParam("Chins_Floor6_Portal3", "Trigger");
 
     pActor = pMgr->CreateActor(dwWorldLayer, "WaveSpawner", "Chins_Floor6_North");
@@ -1235,7 +1195,7 @@ BYTE CGameWorld_Chins_Floor6::CheckWorldLayer(const WORD* pwWorldLayer)
         BSAssertFail();
         return 0;
     }
-    ChinsFloor_AddMobShower(pActor, "MOB_TQ_WHITESNAKE", "1", "-32766", "37", "132", "8199")
+    pActor->AddMobShowerStep("MOB_TQ_WHITESNAKE", "1", "-32766", "37", "132", "8199")
         ->SetParam("Chins_Floor6_Portal5", "Trigger");
 
     static const struct
@@ -1257,8 +1217,8 @@ BYTE CGameWorld_Chins_Floor6::CheckWorldLayer(const WORD* pwWorldLayer)
             BSAssertFail();
             return 0;
         }
-        ChinsFloor_AddPortal(pActor, "this", "-32766", s_aPortal[i].pszX, "-49",
-                             s_aPortal[i].pszZ, "-32766", "0", "1785", "59")
+        pActor->AddRuntimePortalStep("this", "-32766", s_aPortal[i].pszX, "-49", s_aPortal[i].pszZ,
+                                     "-32766", "0", "1785", "59")
             ->SetParam("Chins_Floor6_Portal4", "Trigger");
     }
 
@@ -1268,13 +1228,13 @@ BYTE CGameWorld_Chins_Floor6::CheckWorldLayer(const WORD* pwWorldLayer)
         BSAssertFail();
         return 0;
     }
-    ChinsFloor_AddPortal(pActor, "this", "-32766", "-131", "1890", "2535", "-32766", "-73",
-                         "140", "7089");
+    pActor->AddRuntimePortalStep("this", "-32766", "-131", "1890", "2535", "-32766", "-73", "140",
+                                 "7089");
 
     static const char* const s_aStart[4] = {
         "Chins_Floor6_East", "Chins_Floor6_West", "Chins_Floor6_North", "Chins_Floor6_South",
     };
-    ChinsFloor_PushInitialize(pMgr, s_aStart, 4);
+    pMgr->PushInitialize(s_aStart, 4);
     return 1;
 }
 
@@ -1282,8 +1242,8 @@ BYTE CGameWorld_Chins_Floor6::CheckWorldLayer(const WORD* pwWorldLayer)
 // CGameWorld_BattleArena (chunk 75)
 
 // sub_5EE6B0 (folded with CGameWorld_RocTop::Slot10)
-int CGameWorld_BattleArena::Slot10(const WORD* pwWorldID, WORD /*wKind*/, DWORD /*a3*/,
-                                   DWORD /*a4*/)
+int CGameWorld_BattleArena::Slot10(const WORD* pwWorldID, WORD /*wKind*/, DWORD /*dwArg1*/,
+                                   DWORD /*dwArg2*/)
 {
     if ((DWORD)*pwWorldID != (DWORD)m_pRef->ID)
         return BSAssertFail();
@@ -1349,7 +1309,7 @@ BYTE CGameWorld_BattleArena::OnPCLeave(CGObjPC* pPC, WORD wLayerID)
 // CGameWorld_Flag (chunk 86)
 
 // sub_5EE6B0 (folded with CGameWorld_RocTop::Slot10)
-int CGameWorld_Flag::Slot10(const WORD* pwWorldID, WORD /*wKind*/, DWORD /*a3*/, DWORD /*a4*/)
+int CGameWorld_Flag::Slot10(const WORD* pwWorldID, WORD /*wKind*/, DWORD /*dwArg1*/, DWORD /*dwArg2*/)
 {
     if ((DWORD)*pwWorldID != (DWORD)m_pRef->ID)
         return BSAssertFail();

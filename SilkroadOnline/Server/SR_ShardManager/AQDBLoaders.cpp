@@ -40,13 +40,14 @@ BOOL GetGold(__int64* pGold, int nID, const char* pszFormat)
     return TRUE;
 }
 
-// {?=CALL proc ('name')} with an INT return value.
+// {?=CALL proc ('name')} with an INT return value. The name goes in with its quotes doubled
+// (the name of a log request reaches here unchecked; the original puts it in as it is).
 int GetIDByName(const std::string& strName, const char* pszFormat)
 {
     if (strName.empty())
         return 0;
     char szQuery[0xC00];
-    if (StringCchPrintfA(szQuery, 0xC00, pszFormat, strName.c_str()) != S_OK)
+    if (StringCchPrintfA(szQuery, 0xC00, pszFormat, AQ_EscapeSqlQuotes(strName).c_str()) != S_OK)
     {
         BSAssertFail();
         return 0;
@@ -63,6 +64,18 @@ int GetIDByName(const std::string& strName, const char* pszFormat)
 }
 
 } // namespace
+
+std::string AQ_EscapeSqlQuotes(const std::string& str)
+{
+    std::string strOut;
+    for (std::string::size_type i = 0; i < str.size(); ++i)
+    {
+        if (str[i] == '\'')
+            strOut += '\'';
+        strOut += str[i];
+    }
+    return strOut;
+}
 
 BOOL AQ_DB_GetUserGold(__int64* pGold, int nJID)
 {
@@ -302,8 +315,7 @@ BYTE AQ_DB_LoadCharSkills(int nCharID, CDBRecordList* pSkills, CDBRecordList* pM
     }
     if (!pMasteryTable->SelectWhere(szClause, 4, pMasteries, 1))
     {
-        // BUG(SM-309): the mastery records go back through the skill table.
-        CDBObjectList_DetachAndClear(pMasteries, pSkillTable);
+        CDBObjectList_DetachAndClear(pMasteries, pMasteryTable);
         return 7;
     }
     return 1;
@@ -375,8 +387,7 @@ BYTE AQ_DB_LoadCharTrainingCamp(CDBRecordList* pMembers, CDBRecordList* pBuffs,
     }
     if (!pBuffTable->SelectWhere(szClause, 4, pBuffs, 1))
     {
-        // BUG(SM-309): the buff records go back through the member table.
-        CDBObjectList_DetachAndClear(pBuffs, pMemberTable);
+        CDBObjectList_DetachAndClear(pBuffs, pBuffTable);
         LogPrintf(0, "There are no member buff status in this user camp. ( char name : %s)",
                   strCharName.c_str());
     }
@@ -523,4 +534,30 @@ BYTE AQ_DB_LoadFortressData(CDBRecordList* pMembers, CDBRecordList* pRequests, i
         LogPrintf(0, "There are no request guild list. ( fortress id : %d)", nRecordFortressID);
     }
     return 1;
+}
+
+void AQ_DB_FreeCharTrainingCamp(CDBRecordList* pMembers, CDBRecordList* pBuffs,
+                                CDBRecordList* pCamps)
+{
+    CDBObjectList_DetachAndClear(pCamps, GetTable(SHARD_TABLE_TRAINING_CAMP));
+    CDBObjectList_DetachAndClear(pMembers, GetTable(SHARD_TABLE_TRAINING_CAMP_MEMBER));
+    CDBObjectList_DetachAndClear(pBuffs, GetTable(SHARD_TABLE_TRAINING_CAMP_BUFF));
+}
+
+void AQ_DB_FreeGuildData(CDBRecordList* pAlliances, CDBRecordList* pFortresses,
+                         CDBRecordList* pGuilds, CDBRecordList* pMembers)
+{
+    CDBObjectList_DetachAndClear(pGuilds, GetTable(SHARD_TABLE_GUILD));
+    CDBObjectList_DetachAndClear(pMembers, GetTable(SHARD_TABLE_GUILD_MEMBER));
+    CDBObjectList_DetachAndClear(pAlliances, GetTable(SHARD_TABLE_ALLIANCE));
+    CDBObjectList_DetachAndClear(pFortresses, GetTable(SHARD_TABLE_SIEGE_FORTRESS));
+}
+
+void AQ_DB_FreeFortressData(CDBRecordList* pMembers, CDBRecordList* pRequests,
+                            CDBRecordList* pFortresses, CDBRecordList* pStructs)
+{
+    CDBObjectList_DetachAndClear(pFortresses, GetTable(SHARD_TABLE_SIEGE_FORTRESS));
+    CDBObjectList_DetachAndClear(pStructs, GetTable(SHARD_TABLE_SIEGE_FORTRESS_STRUCT));
+    CDBObjectList_DetachAndClear(pMembers, GetTable(SHARD_TABLE_GUILD_MEMBER));
+    CDBObjectList_DetachAndClear(pRequests, GetTable(SHARD_TABLE_SIEGE_FORTRESS_REQUEST));
 }

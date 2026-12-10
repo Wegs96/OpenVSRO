@@ -469,8 +469,11 @@ BOOL CShardDB::RegisterRefTables()
             return TRUE;
         }
     }
-    // BUG(SM-084): the row entries are not freed and the reference data keeps a pointer to the
-    // local entry vector.
+    // The row entries are freed and the pointer to the local vector cleared on failure too (the
+    // original leaves both).
+    CReferenceData* pData = CReferenceData::GetInstance();
+    pData->m_pTables = &vecEntries;
+    RefTableVector_DeleteAll(pData);
     return FALSE;
 }
 
@@ -647,8 +650,7 @@ TIMESTAMP_STRUCT* CInstanceItem::GetRentPeriod(TIMESTAMP_STRUCT* pBegin,
         pEnd->hour = 0;
         pEnd->minute = 0;
         pEnd->second = 0;
-        // BUG(GS-2454): ... and then the copy below runs anyway: without rent info the NULL
-        // record is read (crash).
+        return pEnd;
     }
     *pBegin = m_pRentItemInfo->PeriodBeginTime;
     *pEnd = m_pRentItemInfo->PeriodEndTime;
@@ -979,9 +981,9 @@ void CPackageItem::BuildRecords()
         pItem->m_qwDirty = 0;
         if (!CheckPetSummonScroll(pItem))
         {
-            // BUG(GS-2830): the record is neither listed nor given back to its table, and the
-            // remaining scrap items are not built.
+            // The remaining scrap items are not built; the record goes back to its table.
             BSAssertFail();
+            pTable->FreeRecord(pItem);
             return;
         }
         m_listRecord.push_back(pItem);

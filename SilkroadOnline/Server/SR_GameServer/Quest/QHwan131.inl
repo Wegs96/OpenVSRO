@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "BSLib/BSDebug.h"
-#include "SR_GameServer/GameExtern.h"              // GameReferenceData_FindObjByCodeName
+#include "SR_GameServer/GameExtern.h"              // CReferenceData::FindObjByCodeName
 #include "SR_GameServer/GameServerExtern.h"        // GOBJ_ENTRY_POINT
 #include "SR_GameServer/GObj.h"
 #include "SR_GameServer/QuestGameServer.h"
@@ -179,9 +179,8 @@ int CQHwan131<TQuest>::OnEvent01(IGObj* pNPC, int /*nEvent*/, int nKind, IGObj* 
         sBasicQuestData* pPayData = QuestScript::GetQuestData<sBasicQuestData>(pPlayer, m_dwID);
         if (!pPayData)
         {
-            // BUG(GS-2464): the code name is formatted with %d (as GS-2463).
             g_pEventGameServer->Log(0x2000000,
-                                    "fail pay quest. because don`t have QuestData : %d[%d] - >%s",
+                                    "fail pay quest. because don`t have QuestData : %s[%d] - >%s",
                                     m_strCodeName.c_str(), m_dwID, pPlayer->GetCharName());
         }
         else
@@ -254,8 +253,7 @@ int CQHwan131<TQuest>::CheckRaise(DWORD dwPlayer, DWORD dwItem)
     fUnit = (float)((double)rand() / 32767.0);
     float fRadius = (float)(fUnit * 10.0 + 90.0);
     std::string strMob(s_pszHwan131Mob);
-    const BYTE* pRefMob = GameReferenceData_FindObjByCodeName(GetSingleton_CGameReferenceData(),
-                                                              std::string(strMob.c_str()));
+    const BYTE* pRefMob = GetSingleton_CGameReferenceData()->FindObjByCodeName(std::string(strMob.c_str()));
     if (!pRefMob)
     {
         BSAssertFail();

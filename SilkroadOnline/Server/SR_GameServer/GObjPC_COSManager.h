@@ -178,6 +178,11 @@ public:
     // j_STL_tree_Xiter_56 (0x4FD7F0, __thiscall): the COS of the first entry of +4C, NULL
     // without one.
     CGObjCOS* GetCart();
+    // The COS the owner rides (+30), NULL without one.
+    CGObjCOS* GetRide() const
+    {
+        return m_pRide;
+    }
     // sub_4FD820 (manager in eax; CGObjPC::vf303): the speed mode of the ride (asserted without
     // one).
     void SetRideSpeedMode(BYTE byMode);
@@ -209,6 +214,10 @@ public:
     // 0xCD3AF8 ("COSManager::CharData", dynamic initializer around sub_4FEA40; the free list
     // is CQue_CharData)
     static CChunkAllocatorST<CharData> s_CharDataPool;
+    // sub_4FB9D0 (sub_4FAF60): the remaining rent
+    // seconds of the COS of the summon item to the owner (0xC0); asserted when the item or its
+    // COS (another COS ID) is wrong.
+    void SendRentTime(DWORD dwItemID, DWORD dwCOSID);
 };
 
 C_ASSERT(FIELD_OFFSET(CGObjPC_COSManager, m_Positioner) == 0x04);
@@ -237,11 +246,6 @@ C_ASSERT(FIELD_OFFSET(CChunkAllocatorST<CharData>, m_nInUse) == 0x38);
 // gone or no container item).
 void COSItem_SendState(DWORD dwItemID);
 
-// sub_4FB9D0 (item ID in eax, __stdcall manager and COS ID; sub_4FAF60): the remaining rent
-// seconds of the COS of the summon item to the owner (0xC0); asserted when the item or its
-// COS (another COS ID) is wrong.
-void COSItem_SendRentTime(DWORD dwItemID, CGObjPC_COSManager* pMgr, DWORD dwCOSID);
-
 // ---------------------------------------------------------------------------------------------
 // Provided by later parts: what GObjPC_COSManager.cpp calls.
 
@@ -251,16 +255,13 @@ class CGameWorldMgr;
 
 class CTimedJob;
 
-// sub_501AC0 (map in eax, key pushed; GObjPC_COSManager.cpp): the value of the key (the map
-// at the reference data +0x238; key 1001 is the default AI).
-void* RefDataMap238_Find(void* pMap, DWORD dwKey);
 
 // sub_655F10 / sub_656060: CTimedJobManager::Init / Start (TimedJob.h).
 // GS121: j_STL_vector_Xran_12 (level in eax, reference data in ecx): the entry of the level
 // (+0x1C: the gold experience of a gold pet).
-class CGameReferenceData;
+class CReferenceData;
 
-// GameRefData_GetLevelEntry: GameReferenceData_GetLevelData (j_STL_vector_Xran_12 0x411130, asm 0x4FCE87; LINKGAP pass 3).
+// GameRefData_GetLevelEntry: CReferenceData::GetLevelData (j_STL_vector_Xran_12 0x411130, asm 0x4FCE87; LINKGAP pass 3).
 
 // GS3: sub_418100 (game ID in eax, CGame asserted; sub_60C5A0 of the game ID): the player
 // becomes a trader of the game.

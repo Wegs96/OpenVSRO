@@ -27,8 +27,7 @@ BYTE g_abXTrapMap[XTRAP_MAP_COUNT][XTRAP_MAP_SIZE];
 
 DWORD g_dwXTrapLastBroadcastTick;
 
-// BUG(AS-004): XTrap_S_SetActiveCode (and XTrap_S_SaveLog) are not among the checked procedures,
-// although XTrap_Initialize calls XTrap_S_SetActiveCode.
+// XTrap_S_SetActiveCode, which XTrap_Initialize calls, is checked too (the original did not).
 DWORD XTrap_LoadDll()
 {
     char szDll[17];
@@ -56,7 +55,8 @@ DWORD XTrap_LoadDll()
     if (g_pfnXTrap_S_Start && g_pfnXTrap_S_SessionInit && g_pfnXTrap_CS_Step1
         && g_pfnXTrap_CS_Step3 && g_pfnXTrap_S_SessionReset && g_pfnXTrap_S_SetModuleOn
         && g_pfnXTrap_S_SetModuleOff && g_pfnXTrap_S_SetOption && g_pfnXTrap_CS_Loading
-        && g_pfnXTrap_S_SendGamePacket && g_pfnXTrap_S_RecvGamePacket)
+        && g_pfnXTrap_S_SendGamePacket && g_pfnXTrap_S_RecvGamePacket
+        && g_pfnXTrap_S_SetActiveCode)
     {
         return 0;
     }
@@ -90,16 +90,15 @@ DWORD XTrap_Initialize()
     return g_pfnXTrap_S_SetActiveCode(XTRAP_ACTIVE_CODE);
 }
 
-int XTrap_IsStepDue(sUser* pUser)
+// sub_404820 (the NULL test of the original is in the caller, XTrap_BroadcastStep1)
+BOOL sUser::IsXTrapStepDue()
 {
-    if (!pUser)
-        return 0;
-    if (GetTickCount() - pUser->dwXTrapTick > XTRAP_STEP_INTERVAL)
+    if (GetTickCount() - dwXTrapTick > XTRAP_STEP_INTERVAL)
     {
-        pUser->dwXTrapTick = GetTickCount();
-        return 1;
+        dwXTrapTick = GetTickCount();
+        return TRUE;
     }
-    return 0;
+    return FALSE;
 }
 
 // The user's AgentServer.exe is patched here (AGENT_XTRAP_DETECTION_OFF builds that variant):
@@ -127,7 +126,7 @@ void XTrap_BroadcastStep1()
             LogPrintf(0, "[For Xtrap] Broadcasting Target User Is NULL");
             continue;
         }
-        if (XTrap_IsStepDue(pUser) != 1)
+        if (!pUser->IsXTrapStepDue())
             continue;
         abChallenge[0] = 1;
         DWORD dwResult = g_pfnXTrap_CS_Step1(pUser->abXTrapSession, abChallenge + 1);

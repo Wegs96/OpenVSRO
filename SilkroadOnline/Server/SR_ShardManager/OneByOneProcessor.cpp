@@ -31,14 +31,13 @@ void _HISTORY_FOR_BUYING_SILK_DATA::Release()
     PoolObject_Release(this, "_HISTORY_FOR_BUYING_SILK_DATA");
 }
 
-void sSilkHistoryData_Write(const _HISTORY_FOR_BUYING_SILK_DATA* pData, CMsg* pMsg)
+// sSilkHistoryData_Write
+void _HISTORY_FOR_BUYING_SILK_DATA::Write(CMsg* pMsg) const
 {
-    const BYTE* p = (const BYTE*)pData;
-    pMsg->WriteBytes(p + 4, 4);
-    pMsg->WriteBytes(p + 8, 4);
-    pMsg->WriteBytes(p + 12, 4);
-    pMsg->WriteBytes(p + 16, 1);
-    pMsg->WriteBytes(p + 17, 1);
+    pMsg->WriteBytes(&dwJID, 4);
+    pMsg->WriteBytes(&qwKey, 8);
+    pMsg->WriteBytes(&by10, 1);
+    pMsg->WriteBytes(&by11, 1);
 }
 
 unsigned __int64 OneByOne_GetPerfMs()
@@ -133,12 +132,11 @@ void COneByOneProcessor::CheckJobTimeouts()
     {
         _JOB_DATA* pJob = it->second;
         unsigned __int64 qwAge = OneByOne_GetPerfMs() - pJob->m_qwStartMs;
-        if (qwAge > ONE_BY_ONE_JOB_TIMEOUT)
-        {
-            // BUG(SM-304): the job's node is erased here and the loop then steps from it.
-            CompleteJob(pJob->m_qwKey);
-        }
+        // CompleteJob erases the job's node: the loop steps on first (the original steps from
+        // the erased node).
         ++it;
+        if (qwAge > ONE_BY_ONE_JOB_TIMEOUT)
+            CompleteJob(pJob->m_qwKey);
     }
 }
 
@@ -146,7 +144,8 @@ void COneByOneProcessor::RegisterJob(const unsigned __int64& qwKey, _HISTORY_FOR
 {
     if (m_mapJob.find(qwKey) != m_mapJob.end())
     {
-        // BUG(SM-306): the parameter of a repeated key is neither stored nor freed.
+        // The parameter of a repeated key goes back to its pool (the original keeps it).
+        PoolObject_FreePtr(pParam);
         return;
     }
     _JOB_DATA* pJob = PoolObject_Alloc<_JOB_DATA>();
@@ -192,7 +191,7 @@ void COneByOneProcessor::StartSilkQuery_631A(_JOB_DATA* pJob)
     // The body ID of this server (the first WORD of g_pSelfBody 0x8588B4; the GlobalManager
     // answers to that body).
     pMsg->WriteBytes(&g_pSelfBody->wID, 2);
-    sSilkHistoryData_Write(pJob->m_pParam, pMsg);
+    pJob->m_pParam->Write(pMsg);
 
     // BUG(SM-305): in the divisions of group 3 the request is neither sent nor released.
     if (SelfDivision_IsInGroup3() == 1)

@@ -7,6 +7,7 @@
 #include "ServerCommon/InstanceRecords.h"
 #include "ServerFramework/ServerDataExtern.h"
 #include "ServerFramework/Trigger.h"
+#include "SR_ShardManager/AQDBLoaders.h"
 #include "SR_ShardManager/ShardExtern.h"
 #include "SR_ShardManager/ShardSchedule.h"
 
@@ -30,7 +31,7 @@ void WriteSchedulePrepare(CMassiveMsg* pMsg)
     std::string strText;
     strText.assign("Schedule Prepare", 0x10);
     BYTE byOK = 1;
-    AQ_WriteString(pMsg, strText);
+    pMsg->WriteString(strText.c_str());
     pMsg->Write(&byOK, 1);
 }
 
@@ -176,15 +177,20 @@ bool AQ_ScheduleChange::Execute()
     {
         const WORD* pBegin = RowDate(m_Row.stBegin);
         const WORD* pEnd = RowDate(m_Row.stEnd);
+        // The name and the parameter go in with their quotes doubled (the original puts them in
+        // as they are).
+        std::string strName = AQ_EscapeSqlQuotes(m_Row.szName);
+        std::string strParam = AQ_EscapeSqlQuotes(m_Row.szParam);
         if (query.ExecuteFormat(
-                "EXEC _InsertSchedule %d, '%d-%d-%d %d:%d:%d.000', '%d-%d-%d %d:%d:%d.000', %d, "
+                "EXEC _InsertSchedule %d,'%d-%d-%d %d:%d:%d.000', '%d-%d-%d %d:%d:%d.000', %d, "
                 "%d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, '%s', '%s';",
                 m_dwDefineIdx,
                 (short)pBegin[0], pBegin[1], pBegin[2], pBegin[3], pBegin[4], pBegin[5],
                 (short)pEnd[0], pEnd[1], pEnd[2], pEnd[3], pEnd[4], pEnd[5],
                 m_Row.nType, m_Row.nInterval, m_Row.byDayOfWeek, m_Row.byDay, m_Row.byWeek,
                 m_Row.byMonth, m_Row.byHour, m_Row.byMinute, m_Row.bySecond, m_Row.nDuration,
-                m_Row.nRepeatInterval, m_Row.nRepeatLength, m_Row.szName, m_Row.szParam) < 0)
+                m_Row.nRepeatInterval, m_Row.nRepeatLength, strName.c_str(),
+                strParam.c_str()) < 0)
         {
             m_byResult = AQ_RESULT_NO_ROW;
             return false;
@@ -262,7 +268,7 @@ bool AQ_ScheduleLog::Execute()
     std::string strText;
     strText.assign("Schedule Log", 0xC);
     BYTE byOK = 1;
-    AQ_WriteString(m_pResponse, strText);
+    m_pResponse->WriteString(strText.c_str());
     m_pResponse->Write(&byOK, 1);
 
     if (!g_pShardDB)
@@ -275,21 +281,27 @@ bool AQ_ScheduleLog::Execute()
         return false;
     }
 
+    // The dates of the request go in with their quotes doubled (the original puts them in as
+    // they are).
+    std::string strFrom = AQ_EscapeSqlQuotes(m_strFrom);
+    std::string strTo = AQ_EscapeSqlQuotes(m_strTo);
     char szQuery[0x400];
     memset(szQuery, 0, sizeof(szQuery));
     StringCchPrintfA(szQuery, 0x400,
                      "SELECT * FROM _LogSchedule WITH (NOLOCK) WHERE OccureTime >= '%s' AND "
                      "OccureTime <= '%s'",
-                     m_strFrom.c_str(), m_strTo.c_str());
+                     strFrom.c_str(), strTo.c_str());
     std::string strQuery(szQuery, strlen(szQuery));
-    // BUG(SM-313): the selected records are never returned to their table.
+    // The selected records go back to their table (the original keeps them).
     CDBRecordList listRows;
     if (!pTable->SelectCustom(strQuery, 3, &listRows, 1))
     {
         m_byResult = AQ_RESULT_NO_ROW;
+        CDBObjectList_DetachAndClear(&listRows, pTable);
         return false;
     }
     WriteLogRows(m_pResponse, &listRows);
+    CDBObjectList_DetachAndClear(&listRows, pTable);
     return true;
 }
 
@@ -306,11 +318,11 @@ void AQ_ScheduleLog::WriteLogRows(CMassiveMsg* pMsg, CDBRecordList* pList)
         BYTE byRow = 1;
         pMsg->Write(&byRow, 1);
         pMsg->Write(&pRow->ID, 4);
-        AQ_WriteString(pMsg, pRow->ServerType);
+        pMsg->WriteString(pRow->ServerType.c_str());
         pMsg->Write(&pRow->ServerBodyID, 4);
-        AQ_WriteString(pMsg, pRow->ScheduleDefine);
+        pMsg->WriteString(pRow->ScheduleDefine.c_str());
         pMsg->Write(&pRow->ScheduleIdx, 4);
-        AQ_WriteString(pMsg, pRow->Type);
+        pMsg->WriteString(pRow->Type.c_str());
         pMsg->Write(&pRow->OccureTime, 16);
     }
     BYTE byEnd = 0;
@@ -407,12 +419,12 @@ int AQ_StandardShardScheduleInfo::OnQueryRow(DWORD dwQuery, DWORD)
 // -------------------------------------------------------------------------------------------
 // AQ_ScheduleChangeStandardShard
 
-SCHEDULE_DATA* AQ_CopyStandardScheduleRow(SCHEDULE_DATA* pDst, DWORD dwScheduleIdx,
-                                          DWORD dwDefineIdx, const AQ_STANDARD_SCHEDULE_ROW* pSrc)
+SCHEDULE_DATA* AQ_STANDARD_SCHEDULE_ROW::CopyTo(SCHEDULE_DATA* pDst, DWORD dwScheduleIdx,
+                                                DWORD dwDefineIdx) const
 {
     // The original copies into an uninitialised local: weekday and milliseconds of the dates
     // keep stack contents there and are 0 here.
-    const SCHEDULE_DATA& src = pSrc->Data;
+    const SCHEDULE_DATA& src = Data;
     const WORD* pBegin = RowDate(src.stBegin);
     const WORD* pEnd = RowDate(src.stEnd);
     pDst->dwScheduleID = dwScheduleIdx;
@@ -442,8 +454,8 @@ SCHEDULE_DATA* AQ_CopyStandardScheduleRow(SCHEDULE_DATA* pDst, DWORD dwScheduleI
     pDst->nRepeatInterval = src.nRepeatInterval;
     pDst->nRepeatLength = src.nRepeatLength;
     strcpy_s(pDst->szName, 0x100, src.szName);
-    // BUG(SM-314): the parameter text is copied with a 256-byte limit.
-    strcpy_s(pDst->szParam, 0x100, src.szParam);
+    // The original copies the 2000-byte parameter text with a 256-byte limit.
+    strcpy_s(pDst->szParam, sizeof(pDst->szParam), src.szParam);
     return pDst;
 }
 
@@ -477,22 +489,27 @@ bool AQ_ScheduleChangeStandardShard::Execute()
         LogPrintf(0x1000000, " %s, %d", row.szDefineName, row.Data.dwDefineID);
         const WORD* pBegin = RowDate(row.Data.stBegin);
         const WORD* pEnd = RowDate(row.Data.stEnd);
+        // The texts of the row go in with their quotes doubled (the original puts them in as
+        // they are).
+        std::string strDefine = AQ_EscapeSqlQuotes(row.szDefineName);
+        std::string strName = AQ_EscapeSqlQuotes(row.Data.szName);
+        std::string strParam = AQ_EscapeSqlQuotes(row.Data.szParam);
         if (query.ExecuteFormat(
                 "EXEC _InsertSchedule_AllShard '%s', '%d-%d-%d %d:%d:%d.000', "
                 "'%d-%d-%d %d:%d:%d.000', %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, "
                 "'%s', '%s';",
-                row.szDefineName,
+                strDefine.c_str(),
                 (short)pBegin[0], pBegin[1], pBegin[2], pBegin[3], pBegin[4], pBegin[5],
                 (short)pEnd[0], pEnd[1], pEnd[2], pEnd[3], pEnd[4], pEnd[5],
                 row.Data.nType, row.Data.nInterval, row.Data.byDayOfWeek, row.Data.byDay,
                 row.Data.byWeek, row.Data.byMonth, row.Data.byHour, row.Data.byMinute,
                 row.Data.bySecond, row.Data.nDuration, row.Data.nRepeatInterval,
-                row.Data.nRepeatLength, row.Data.szName, row.Data.szParam) >= 0)
+                row.Data.nRepeatLength, strName.c_str(), strParam.c_str()) >= 0)
         {
             SCHEDULE_DATA data;
             memset(&data, 0, sizeof(data));
             g_ShardScheduleManager.AddSchedule(
-                AQ_CopyStandardScheduleRow(&data, adwNew[0], adwNew[1], &row));
+                row.CopyTo(&data, adwNew[0], adwNew[1]));
         }
         else
         {

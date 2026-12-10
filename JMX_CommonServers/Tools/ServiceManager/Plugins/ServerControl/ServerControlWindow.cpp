@@ -17,8 +17,8 @@ enum
 };
 
 // Error texts of the answers, by error code (1..; the original indexes them with code - 1).
-// BUG(SMCSC-005): the codes are not checked; 0 or a code past the table reads the neighbouring
-// data as the text pointer.
+// SC_ErrorText checks the code (the binary does not: 0 or a code past the table reads the
+// neighbouring data as the text pointer).
 // 0x1005A360: launch (0xB006).
 static const char* const s_apszLaunchError[] =
 {
@@ -56,6 +56,15 @@ static const char* const s_apszServiceOperation[] =
     "START_SERVICE",
     "STOP_SERVICE",
 };
+
+// The text of an error code of a table; an empty text for a code outside it.
+template <size_t N>
+static const char* SC_ErrorText(const char* const (&apszTable)[N], BYTE byError)
+{
+    if (byError < 1 || byError > N)
+        return "";
+    return apszTable[byError - 1];
+}
 
 // 0x10011060
 CServerControlWindow::CServerControlWindow()
@@ -238,10 +247,10 @@ void CServerControlWindow::OnLaunchAck(CMsg* pMsg, CMassiveMsg* /*pMassive*/)
         SERVER_BODY* pBody = g_pSMArch->FindServerBody(wBodyID);
         if (pBody)
             SMLog(SM_LOG_FATAL, "launch server failed : ^3%d:^4%s - ^2%s", wBodyID,
-                  pBody->pModule->szName, s_apszLaunchError[byError - 1]);
+                  pBody->pModule->szName, SC_ErrorText(s_apszLaunchError, byError));
         else
             SMLog(SM_LOG_FATAL, "launch server failed : ^3%d - ^2%s", wBodyID,
-                  s_apszLaunchError[byError - 1]);
+                  SC_ErrorText(s_apszLaunchError, byError));
     }
 }
 
@@ -269,10 +278,10 @@ void CServerControlWindow::OnShutdownAck(CMsg* pMsg, CMassiveMsg* /*pMassive*/)
         SERVER_BODY* pBody = g_pSMArch->FindServerBody(wBodyID);
         if (pBody)
             SMLog(SM_LOG_FATAL, "shutdown server failed : ^3%d:^4%s - ^2%s", wBodyID,
-                  pBody->pModule->szName, s_apszShutdownError[byError - 1]);
+                  pBody->pModule->szName, SC_ErrorText(s_apszShutdownError, byError));
         else
             SMLog(SM_LOG_FATAL, "shutdown server failed : ^3%d - ^2%s", wBodyID,
-                  s_apszShutdownError[byError - 1]);
+                  SC_ErrorText(s_apszShutdownError, byError));
     }
 }
 
@@ -300,10 +309,10 @@ void CServerControlWindow::OnShutdownSaveAck(CMsg* pMsg, CMassiveMsg* /*pMassive
         SERVER_BODY* pBody = g_pSMArch->FindServerBody(wBodyID);
         if (pBody)
             SMLog(SM_LOG_FATAL, "shutdown server failed : ^3%d:^4%s - ^2%s", wBodyID,
-                  pBody->pModule->szName, s_apszShutdownSaveError[byError - 1]);
+                  pBody->pModule->szName, SC_ErrorText(s_apszShutdownSaveError, byError));
         else
             SMLog(SM_LOG_FATAL, "shutdown server failed : ^3%d - ^2%s", wBodyID,
-                  s_apszShutdownSaveError[byError - 1]);
+                  SC_ErrorText(s_apszShutdownSaveError, byError));
     }
 }
 
@@ -330,7 +339,7 @@ void CServerControlWindow::OnServiceAck(CMsg* pMsg, CMassiveMsg* /*pMassive*/)
     }
     else
     {
-        const char* pszError = s_apszServiceError[byError - 1];
+        const char* pszError = SC_ErrorText(s_apszServiceError, byError);
         if (pBody)
             SMLog(SM_LOG_FATAL, "operate [%s] failed : ^3%d:^4%s - ^2%s", pszOperation, wBodyID,
                   pBody->pModule->szName, pszError);
@@ -352,29 +361,33 @@ void CServerControlWindow::OnMachineStatusAck(CMsg* pMsg, CMassiveMsg* /*pMassiv
         BYTE byError;
         *pMsg >> byError;
         *pMsg >> wBodyID;
-        // BUG(SMCSC-005): an unknown body is dereferenced (here and below).
+        // An unknown body is ignored (the binary dereferences it, here and below).
         SERVER_BODY* pBody = g_pSMArch->FindServerBody(wBodyID);
+        if (!pBody)
+            return;
         switch (byError)
         {
         case 1:
             SMLog(SM_LOG_FATAL,
                   "cannot query machine status : ^4%s - ^2invalid machine manager",
-                  SM_MachineName(pBody->pMachine));
+                  pBody->pMachine->szName);
             break;
         case 2:
             SMLog(SM_LOG_FATAL, "cannot query machine status : ^4%s - ^2relaymsg",
-                  SM_MachineName(pBody->pMachine));
+                  pBody->pMachine->szName);
             break;
         case 3:
             SMLog(SM_LOG_FATAL,
                   "cannot query machine status : ^4%s - ^machine manager internal error",
-                  SM_MachineName(pBody->pMachine));
+                  pBody->pMachine->szName);
             break;
         }
         return;
     }
     *pMsg >> wBodyID;
     SERVER_BODY* pBody = g_pSMArch->FindServerBody(wBodyID);
+    if (!pBody)
+        return;
     SM_MACHINE_STATUS* pStatus = g_pSMArch->GetMachineStatus(pBody->pMachine->dwID);
     for (int i = 0; i < 8; ++i)
         *pMsg >> pStatus->adw[i];
@@ -440,7 +453,7 @@ void CServerControlWindow::OnChangeShardDataAck(CMsg* pMsg, CMassiveMsg* /*pMass
         WORD wMaxUser;
         *pMsg >> wMaxUser;
         SMLog(SM_LOG_NOTIFY, "shard [^2%s^0] max user changed : ^4%d^0 -> ^2%d",
-              SM_ShardName(pShard), pShard->w548, wMaxUser);
+              pShard->szName, pShard->w548, wMaxUser);
         pShard->w548 = wMaxUser;
     }
     else
@@ -448,8 +461,8 @@ void CServerControlWindow::OnChangeShardDataAck(CMsg* pMsg, CMassiveMsg* /*pMass
         std::string strName;
         *pMsg >> strName;
         SMLog(SM_LOG_NOTIFY, "shard [^2%s^0] name changed : ^4%s^0 -> ^2%s",
-              SM_ShardName(pShard), SM_ShardName(pShard), strName.c_str());
-        strcpy_s(SM_ShardName(pShard), 32, strName.c_str());
+              pShard->szName, pShard->szName, strName.c_str());
+        strcpy_s(pShard->szName, 32, strName.c_str());
         m_ArchView.RefreshShardTitles();
     }
 }
@@ -492,9 +505,10 @@ void CServerControlWindow::OnSetShardServiceAck(CMsg* pMsg, CMassiveMsg* /*pMass
     BYTE byType;
     *pMsg >> wShardID;
     *pMsg >> byType;
-    // BUG(SMCSC-005): an unknown shard gives the name at NULL + 4.
+    // An unknown shard shows an empty name (the binary reads NULL + 4).
     CERT_SHARD* pShard = g_pSMArch->FindShard(wShardID);
-    SMLog(SM_LOG_NOTIFY, "change shard service type success : %s", SM_ShardName(pShard));
+    SMLog(SM_LOG_NOTIFY, "change shard service type success : %s",
+          pShard ? pShard->szName : "");
     g_pSMArch->SetShardServiceType(wShardID, byType);
     m_ArchView.Redraw(RDW_INVALIDATE);
 }
@@ -520,7 +534,7 @@ void CServerControlWindow::OnSuspectedUserAck(CMsg* pMsg, CMassiveMsg* /*pMassiv
     if (dwResult == SC_RESULT_FAIL)
     {
         SMLog(SM_LOG_FATAL, "Failed to Investigate suspect user!! [ %d ]%s Command[ %d ]",
-              wShardID, SM_ShardName(pShard), dwCommand);
+              wShardID, pShard->szName, dwCommand);
         return;
     }
     std::string strCommand;
@@ -547,5 +561,5 @@ void CServerControlWindow::OnSuspectedUserAck(CMsg* pMsg, CMassiveMsg* /*pMassiv
         strList.append(", ", 2);
     }
     SMLog(SM_LOG_FATAL, "[ %d ]%s ==> %s suspect user count[ %d ] : %s", wShardID,
-          SM_ShardName(pShard), strCommand.c_str(), dwCount, strList.c_str());
+          pShard->szName, strCommand.c_str(), dwCount, strList.c_str());
 }

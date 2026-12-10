@@ -43,12 +43,12 @@ inline int ShowCH1Menu(IGObj* pPlayer, DWORD dwQuestID, const char* pszText,
 }
 
 // The country of the player's reference object (the hash lookup CReferenceData::FindRefObj the
-// binary inlines in vf22, the call in vf70). BUG(GS-3710): the row is not checked for NULL.
+// binary inlines in vf22, the call in vf70). A missing row counts as another country (0xFF).
 inline BYTE PlayerCountry(IGObj* pPlayer)
 {
-    CReferenceData* pRefData = reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData());
+    CReferenceData* pRefData = GetSingleton_CGameReferenceData();
     const RefObjCommon* pRef = pRefData->FindRefObj((int)pPlayer->GetRefObjID());
-    return pRef->Country;
+    return pRef ? pRef->Country : 0xFF;
 }
 }  // namespace
 
@@ -242,9 +242,8 @@ int CQTUTORIAL2_CH_1::OnEvent01(IGObj* pNPC, int nEvent, int nKind, IGObj* pPlay
             }
             else
             {
-                // BUG(GS-2464): the code name is formatted with %d (as GS-2463).
                 g_pEventGameServer->Log(0x2000000,
-                                        "fail pay quest. because don`t have QuestData : %d[%d] - >%s",
+                                        "fail pay quest. because don`t have QuestData : %s[%d] - >%s",
                                         m_strCodeName.c_str(), m_dwID, pPlayer->GetCharName());
             }
         }

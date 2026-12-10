@@ -6,7 +6,7 @@
 #include <string.h>
 #include <strsafe.h>
 
-#include "SR_GameServer/GameExtern.h"              // GameReferenceData_FindObjByCodeName
+#include "SR_GameServer/GameExtern.h"              // CReferenceData::FindObjByCodeName
 #include "SR_GameServer/GameServerExtern.h"        // g_pGameReferenceData
 
 #include "SR_GameServer/GObjNPCNPC.h"
@@ -26,8 +26,8 @@
 #include "SR_GameServer/GameServerExtern.h"        // GetSingleton_CGameReferenceData
 #include "SR_GameServer/GObj.h"
 #include "SR_GameServer/GObjChar.h"                // GOBJ_PARTY_INFO
-#include "SR_GameServer/GObjPC.h"                  // GameReferenceData_FindB0CByName
-#include "SR_GameServer/EventHandlers.h"           // GameReferenceData_FindQuestByName
+#include "SR_GameServer/GObjPC.h"                  // CReferenceData::FindB0CByName
+#include "SR_GameServer/EventHandlers.h"           // CReferenceData::FindQuestByName
 #include "SR_GameServer/QuestScriptLua.h"          // QuestScript_LoadFiles
 #include "ServerCommon/RefDataObj.h"               // RefObjCommon, RefObjItem, RefObjChar
 #include "ServerCommon/RefDataQuest.h"             // CReferenceData::FindQuestReward
@@ -52,7 +52,7 @@ int CQuestBase::RegisterAtRefObj(const char* pszCodeName)
     std::string strCodeName(pszCodeName, strlen(pszCodeName));
     if (!g_pGameReferenceData)
         BSAssertFail();
-    const BYTE* pRefObj = GameReferenceData_FindObjByCodeName(g_pGameReferenceData, strCodeName);
+    const BYTE* pRefObj = g_pGameReferenceData->FindObjByCodeName(strCodeName);
     if (!pRefObj)
     {
         BSAssertFail();
@@ -210,7 +210,7 @@ bool QuestEntry_LessByLevel(CQuestBase* pA, CQuestBase* pB)
 }
 
 // sub_915530: the result WORD of slot 140 starts at 0.
-int QuestScript_RemoveItems(DWORD dwItem, IGObj* pObj)
+void QuestScript_RemoveItems(DWORD dwItem, IGObj* pObj)
 {
     DWORD dwResult = 0;
     int nResult = pObj->InquireSameItem(0, dwItem, 1, (DWORD)-1, 1);
@@ -223,7 +223,6 @@ int QuestScript_RemoveItems(DWORD dwItem, IGObj* pObj)
             break;
         nResult = pObj->InquireSameItem(0, dwItem, 1, (DWORD)-1, 1);
     }
-    return nResult;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -250,7 +249,7 @@ void QuestScripts_RegisterEvents(Quest::CGameServer* pServer)
         g_vecBasicQuest.push_back(&g_QEV_WINTER_EVENT_2009);
 }
 
-// sub_915680. eax: push_back's (no caller reads it).
+// sub_915680.
 void QuestScripts_RegisterObjects()
 {
     g_vecBasicQuest.push_back(&g_QEVENT_GUIDE);                              // 0xD2EB44
@@ -554,7 +553,7 @@ std::vector<CQuestBase*>* QuestScripts_InitializeAll(Quest::CGameServer* pServer
         }
         if (bDoRegister)
         {
-            pServer->QuestMgrSub57FFE0(pQuest->GetID(), (DWORD)(DWORD_PTR)pQuest);
+            pServer->RegisterQuest(pQuest->GetID(), (DWORD)(DWORD_PTR)pQuest);
             const char* pszName = pQuest->GetName();
             DWORD dwID = pQuest->GetID();
             pServer->Log(0, "quest initialize [%d][%s]", dwID, pszName);
@@ -622,8 +621,7 @@ inline const RefObjCommon* FindRefObj(const char* pszCodeName)
     std::string strCodeName(pszCodeName, strlen(pszCodeName));
     if (!g_pGameReferenceData)
         BSAssertFail();
-    return (const RefObjCommon*)GameReferenceData_FindObjByCodeName(g_pGameReferenceData,
-                                                                     strCodeName);
+    return (const RefObjCommon*)g_pGameReferenceData->FindObjByCodeName(strCodeName);
 }
 
 // The gold of a reward capped as the quests cap it (0 .. 10000000).
@@ -1143,7 +1141,7 @@ BOOL CBasicQuest::SetupMissionHandlers(BOOL bInit)
                 std::string strTheme(pMission->m_pszThemeCodeName);
                 if (!g_pGameReferenceData)
                     BSAssertFail();
-                if (!GameReferenceData_FindCollectionBookTheme(g_pGameReferenceData, strTheme))
+                if (!g_pGameReferenceData->FindCollectionBookTheme(strTheme))
                 {
                     g_pEventGameServer->Log(0x2000000, "false Talisman Code in Quest : %s[%d] -> %s",
                                             CodeName(), m_dwID, pMission->m_pszThemeCodeName);
@@ -1200,7 +1198,8 @@ int CBasicQuest::Slot04()
 }
 
 // vf82. The release order is the binary's: the mission heads (freed, not destroyed), the
-// mission handlers (deleted through their slot 0), the rewards, the value lists, four of the
+// mission handlers (only emptied: they are the shared static objects of the mission kinds),
+// the rewards, the value lists, four of the
 // string vectors, the condition block, the NPC list and the catch block.
 void CBasicQuest::Clear()
 {
@@ -1211,14 +1210,6 @@ void CBasicQuest::Clear()
             operator delete(*it);
     }
     m_vecMission.clear();
-    // BUG(GS-2459): the handlers are the static objects of the mission kinds (0xD6751C ..), not
-    // heap objects; the scalar deleting destructor (slot 0 with 1) frees static memory.
-    for (std::vector<CMissionBase*>::iterator it = m_vecMissionHandler.begin();
-         it != m_vecMissionHandler.end(); ++it)
-    {
-        if (*it)
-            delete *it;
-    }
     m_vecMissionHandler.clear();
     for (RewardMap::iterator it = m_mapReward.begin(); it != m_mapReward.end(); ++it)
     {
@@ -1519,9 +1510,9 @@ int CBasicQuest::OnEvent01(IGObj* pNPC, int nEvent, int nKind, IGObj* pPlayer)
             }
             else
             {
-                // BUG(GS-2463): the code name is formatted with %d.
+                // %s for the code name (the binary formats it with %d).
                 g_pEventGameServer->Log(0x2000000,
-                                        "fail pay quest. because don`t have QuestData : %d[%d] - >%s",
+                                        "fail pay quest. because don`t have QuestData : %s[%d] - >%s",
                                         CodeName(), m_dwID, pPlayer->GetCharName());
             }
             break;
@@ -2123,14 +2114,13 @@ int CBasicQuest::OnEvent61(IGObj* pPlayer, int nEvent, int nKind, IGObj* pOther)
     const char* pszSource = (const char*)(DWORD_PTR)pOther;
     std::string strCodeName(pszSource, strlen(pszSource));
     const RefCollectionBookItem* pItem = (const RefCollectionBookItem*)
-        GameReferenceData_FindQuestByName(GetSingleton_CGameReferenceData(), strCodeName);
+        GetSingleton_CGameReferenceData()->FindQuestByName(strCodeName);
     strCodeName.clear();
     if (!pItem)
         return g_pEventGameServer->Log(0x2000000, "OnEVENT_TALISMANITEM_PICK : %d, %s", m_dwID,
                                        pszSource);
     RefCollectionBookTheme* pTheme =
-        GameReferenceData_FindCollectionBookThemeByID(GetSingleton_CGameReferenceData(),
-                                                      pItem->ThemeID);
+        GetSingleton_CGameReferenceData()->FindCollectionBookThemeByID(pItem->ThemeID);
     int nMission = 0;
     for (std::vector<CMissionBase*>::iterator it = m_vecMissionHandler.begin();
          it != m_vecMissionHandler.end(); ++it, ++nMission)
@@ -2175,7 +2165,7 @@ void CBasicQuest::GetObjPlace(IGObj* pObj, GOBJ_PLACE* pPlace)
         operator delete(NULL);
         return;
     }
-    if (MapFindValue(GameReferenceData_GetRegionMap(GetSingleton_CGameReferenceData()),
+    if (MapFindValue(GetSingleton_CGameReferenceData()->GetRegionMap(),
                      (DWORD)pPos->wRegionID))
     {
         pPlace->wRegionID = pPos->wRegionID;
@@ -2217,8 +2207,7 @@ int CBasicQuest::RegisterAtMob(int nMission, int nIndex)
     else
         return 1;
     std::string strMob(pszMob);
-    const RefObjCommon* pRef = (const RefObjCommon*)GameReferenceData_FindObjByCodeName(
-        GetSingleton_CGameReferenceData(), strMob);
+    const RefObjCommon* pRef = (const RefObjCommon*)GetSingleton_CGameReferenceData()->FindObjByCodeName(strMob);
     strMob.clear();
     // a missing object is read at NULL + 8 (the binary's)
     if (!pRef->ID)
@@ -2819,8 +2808,7 @@ int CBasicQuest::CanPayQuest(IGObj* pPlayer)
             return 0;
         if (pReward->m_byType == 1 && !pItem->m_dw08)
             continue;
-        const RefObjItem* pRef = (const RefObjItem*)GameReferenceData_FindObj(
-            GetSingleton_CGameReferenceData(), pItem->m_dwItemObjID);
+        const RefObjItem* pRef = (const RefObjItem*)GetSingleton_CGameReferenceData()->FindObj(pItem->m_dwItemObjID);
         if (!pRef)
             return 0;
         int nMaxStack = pRef->MaxStack;
@@ -2945,8 +2933,7 @@ int CBasicQuest::GiveReward(IGObj* pPlayer, IGObj* pNPC)
             return 0;
         if (pReward->m_byType == 1 && !pItem->m_dw08)
             continue;
-        const RefObjItem* pRef = (const RefObjItem*)GameReferenceData_FindObj(
-            GetSingleton_CGameReferenceData(), pItem->m_dwItemObjID);
+        const RefObjItem* pRef = (const RefObjItem*)GetSingleton_CGameReferenceData()->FindObj(pItem->m_dwItemObjID);
         if (!pRef)
             return 0;
         int nMaxStack = pRef->MaxStack;
@@ -3285,8 +3272,7 @@ int CBasicQuest::CanStart(IGObj* pPlayer, IGObj* pNPC, int bTimerFree)
         return 0;
     if (pFlags->m_dwFlags & 0x100)
     {
-        const RefObjCommon* pRef = (const RefObjCommon*)GameReferenceData_FindObj(
-            GetSingleton_CGameReferenceData(), pPlayer->GetRefObjID());
+        const RefObjCommon* pRef = (const RefObjCommon*)GetSingleton_CGameReferenceData()->FindObj(pPlayer->GetRefObjID());
         if (!pRef)
             BSAssertFail();
         BYTE byCountry = m_pCondition->m_byCountry;
@@ -3398,8 +3384,7 @@ int CBasicQuest::SendMissionNpcIDs(IGObj* pPlayer)
     for (std::vector<std::string>::iterator it = m_vecMissionNPC.begin();
          it != m_vecMissionNPC.end(); ++it)
     {
-        const RefObjCommon* pRef = (const RefObjCommon*)GameReferenceData_FindObjByCodeName(
-            GetSingleton_CGameReferenceData(), *it);
+        const RefObjCommon* pRef = (const RefObjCommon*)GetSingleton_CGameReferenceData()->FindObjByCodeName(*it);
         if (!pRef)
         {
             const char* pszChar = pPlayer ? pPlayer->GetCharName() : "";
@@ -3419,8 +3404,7 @@ int CBasicQuest::SendNpcIDs2(IGObj* pPlayer)
 {
     for (std::vector<std::string>::iterator it = m_vecNPC2.begin(); it != m_vecNPC2.end(); ++it)
     {
-        const RefObjCommon* pRef = (const RefObjCommon*)GameReferenceData_FindObjByCodeName(
-            GetSingleton_CGameReferenceData(), *it);
+        const RefObjCommon* pRef = (const RefObjCommon*)GetSingleton_CGameReferenceData()->FindObjByCodeName(*it);
         if (!pRef)
         {
             BSAssertFail();
@@ -3577,12 +3561,12 @@ BYTE CBasicQuest::IsInSharedParty(IGObj* pPlayer)
 // quest: the index list 0 .. byIndexCount, the scalars (QuestScript::CopyQuestReward), then
 // every _RefQuestRewardItems row: group 0 into the item map (an item already there adds its
 // count; the lookups are find 0x5A2090), groups 1 .. 5 into the group map
-// (QuestScript::LoadRewardGroups' rules; a group above 5 ends the load with 0, the block
-// leaks). Finally the block is added under the key slot 57 makes (AddReward). Without a
+// (QuestScript::LoadRewardGroups' rules; a group above 5 ends the load with 0 and the block is
+// deleted, which the binary leaks). Finally the block is added under the key slot 57 makes (AddReward). Without a
 // reward row: asserted, logged, 0.
 int CBasicQuest::LoadReward(DWORD dwQuestID, BYTE byIndexCount)
 {
-    RefQuestReward* pRow = ((CReferenceData*)GetSingleton_CGameReferenceData())->FindQuestReward(dwQuestID);
+    RefQuestReward* pRow = GetSingleton_CGameReferenceData()->FindQuestReward(dwQuestID);
     if (!pRow)
     {
         BSAssertFail();
@@ -3591,13 +3575,13 @@ int CBasicQuest::LoadReward(DWORD dwQuestID, BYTE byIndexCount)
     }
     m_byRewardIndexCount = byIndexCount;
     sQuestReward* pReward = new sQuestReward;
-    // BUG(GS-2462): byIndexCount + 1 entries are written; above 7 they run over m_adw00 into
-    // the gold, exp ... (overwritten right after up to index 12).
-    for (int i = 0; i <= byIndexCount; ++i)
+    // At most the 8 entries of m_adw00 are written (the binary writes byIndexCount + 1 and runs
+    // into the gold, exp ... above 7, which the copy right after overwrites up to index 12).
+    for (int i = 0; i <= byIndexCount && i < 8; ++i)
         pReward->m_adw00[i] = (DWORD)i;
     QuestScript::CopyQuestReward(pReward, pRow);
     CReferenceData::RefQuestRewardItemGroupMap* pGroups =
-        ((CReferenceData*)GetSingleton_CGameReferenceData())->FindQuestRewardItems(dwQuestID);
+        GetSingleton_CGameReferenceData()->FindQuestRewardItems(dwQuestID);
     if (pGroups)
     {
         typedef std::vector<sQuestRewardGroupItem*> GroupVector;
@@ -3631,7 +3615,10 @@ int CBasicQuest::LoadReward(DWORD dwQuestID, BYTE byIndexCount)
                 continue;
             }
             if (byGroup > 5)
+            {
+                delete pReward;
                 return 0;
+            }
             sQuestReward::GroupMap::iterator it = pReward->m_mapGroup.find(byGroup);
             if (it == pReward->m_mapGroup.end())
             {
@@ -3682,8 +3669,7 @@ BOOL CBasicQuest::HasRewardSlots(IGObj* pPlayer, sQuestReward* pReward)
             return 0;
         if (pReward->m_byType == 1 && !pItem->m_dw08)
             continue;
-        const RefObjItem* pRef = (const RefObjItem*)GameReferenceData_FindObj(
-            GetSingleton_CGameReferenceData(), pItem->m_dwItemObjID);
+        const RefObjItem* pRef = (const RefObjItem*)GetSingleton_CGameReferenceData()->FindObj(pItem->m_dwItemObjID);
         if (!pRef)
             return 0;
         int nMaxStack = pRef->MaxStack;
@@ -3725,8 +3711,7 @@ int CBasicQuest::ExchangeReward(IGObj* pPlayer, IGObj* pNPC, BYTE byGroup, int n
         return 1;   // no item of the count: nothing taken, 1 (the binary's)
     sQuestRewardGroupItem* pItem = *it;
     const char* pszName = pItem->m_str00.c_str();
-    const RefObjItem* pRef = (const RefObjItem*)GameReferenceData_FindObj(
-        GetSingleton_CGameReferenceData(), pItem->m_dwItemObjID);
+    const RefObjItem* pRef = (const RefObjItem*)GetSingleton_CGameReferenceData()->FindObj(pItem->m_dwItemObjID);
     if (!pRef || pPlayer->InquireSameItem(0, (DWORD)(DWORD_PTR)pszName, 2, (DWORD)-1, 1) < nCount)
         return 0;
     TakeItems(pPlayer, pRef->CodeName128.c_str(), nCount);
@@ -3774,8 +3759,7 @@ int CBasicQuest::ExchangeAll(IGObj* pPlayer)
         sQuestRewardGroupItem* pItem = *it;
         const char* pszName = pItem->m_str00.c_str();
         const char* pszRent = pItem->m_strRentCodeName.c_str();
-        const RefObjItem* pRef = (const RefObjItem*)GameReferenceData_FindObj(
-            GetSingleton_CGameReferenceData(), pItem->m_dwItemObjID);
+        const RefObjItem* pRef = (const RefObjItem*)GetSingleton_CGameReferenceData()->FindObj(pItem->m_dwItemObjID);
         if (!pRef)
             return 0;
         const char* pszCode = pRef->CodeName128.c_str();
@@ -3808,7 +3792,7 @@ int CBasicQuest::GiveItem(IGObj* pPlayer, const char* pszCodeName, int nCount,
                           const char* pszRentCodeName, int nArg)
 {
     DWORD dwResult = (DWORD)(DWORD_PTR)this;    // the binary reuses the slot of ecx
-    if (GameReferenceData_FindB0CByName(pszRentCodeName, GetSingleton_CGameReferenceData()))
+    if (GetSingleton_CGameReferenceData()->FindRentItem(pszRentCodeName))
         pPlayer->AddItem_EXT(0, pszCodeName, nCount, &dwResult, 0, 0, nArg, 0, 0, 1, 0,
                              (int)(DWORD_PTR)pszRentCodeName);
     else
@@ -3980,9 +3964,8 @@ void CBasicQuest::BuildMissions(const char* pszCodeName)
 
     m_pCondition->m_nTimeLimit = pBlock->m_nTimeLimit;
     m_pCondition->m_by1D = pBlock->m_byDifferentString;
-    // BUG(GS-3675): up to 17 counts go into the eight BYTEs of m_abPreQuestCount (the rest
-    // overwrites m_vecFinishedQuest).
-    for (int i = 0; pBlock->m_nDependencyCount > i; ++i)
+    // At most eight counts fit m_abPreQuestCount.
+    for (int i = 0; pBlock->m_nDependencyCount > i && i < 8; ++i)
         ((BYTE*)m_abPreQuestCount)[i] = (BYTE)pBlock->m_anDependency[i];
     m_pCondition->m_nTimeKind = pBlock->m_nTimeKind;
     m_pCondition->m_nRepeatMax = pBlock->m_nRepeatMax;
@@ -4034,7 +4017,8 @@ void CBasicQuest::BuildMissions(const char* pszCodeName)
             pMission->m_setWord.insert(pBlock->m_wKillPlayerSet);
             pMission->m_by19 = (BYTE)pBlock->m_anKillPlayer820[m];
             pMission->m_byCount = (BYTE)pBlock->m_anKillPlayerCount[m];
-            // BUG(GS-3675): up to ten BYTEs go into the six of m_ab1E.
+            if (pMission->m_byCount > 6)                // the six BYTEs of m_ab1E
+                pMission->m_byCount = 6;
             for (int i = 0; i < pMission->m_byCount; ++i)
                 ((BYTE*)pMission->m_ab1E)[i] = pBlock->m_aabyKillPlayer[m][i];
             m_vecMission.push_back(pMission);
@@ -4379,15 +4363,14 @@ BOOL CMissionKillPlayer::IsTarget(const sQuestMission12* pMission, IGObj* pVicti
         return FALSE;
     if (pMission->m_by1A && pVictim->GetLevel() > pMission->m_by1A)
         return FALSE;
-    const RefObjCommon* pRef = reinterpret_cast<CReferenceData*>(
-        GetSingleton_CGameReferenceData())->FindRefObj((int)pVictim->GetRefObjID());
+    const RefObjCommon* pRef = GetSingleton_CGameReferenceData()->FindRefObj((int)pVictim->GetRefObjID());
     if (!pRef)
         BSAssertFail();
     if (pMission->m_by1B != 3 && pMission->m_by1B != pRef->Country)
         return FALSE;
     if (pMission->m_by1C != 3 && pMission->m_by1C == pRef->Country)
         return FALSE;
-    pRef = reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData())
+    pRef = GetSingleton_CGameReferenceData()
                ->FindRefObj((int)pVictim->GetRefObjID());
     if (!pRef)
         BSAssertFail();

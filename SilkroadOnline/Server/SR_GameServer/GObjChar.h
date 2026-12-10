@@ -21,10 +21,15 @@
 class CCmdSource;
 class CGItem;
 class IBindingOptionOP;
-class CSkillAction;
+namespace Skill
+{
+struct sSkillActor;
+struct sSkillActorData;
+struct sSkillPreEngageData;
+}
 
 class CTimedJobManager;
-class CSkillData;
+struct RefSkill;
 class CGStorageOP;
 class CInstanceChar;
 class CMsg;
@@ -53,6 +58,7 @@ typedef int (CGObjChar::*PFN_CHAR_MSG_HANDLER)(CMsg* pMsg);
 
 // The characters are linked in CClassLink<CGObjChar> (0xC825F0 .. 0xC82604); its Unlink
 // (sub_4AB4B0) asserts a list without a head.
+// The specialisation precedes the CClassLink<> member, so every Unlink instantiation sees it.
 template <>
 struct CClassLinkTraits<CGObjChar>
 {
@@ -464,7 +470,7 @@ public:
     void ReturnToTown(int nZero);                           // 0x4DF290
     BOOL GetReturnPointA(WORD* pwRegion, Vector3* pPos, WORD* pwWorld); // 0x4E0130
     BOOL GetReturnPointB(WORD* pwRegion, Vector3* pPos, WORD* pwWorld); // 0x4E01C0
-    // sub_5AA0C0 / sub_5AA480 / sub_5AA630: SkillTargetBlock_Delete, Skill::sSkillPreEngageData::
+    // sub_5AA0C0 / sub_5AA480 / sub_5AA630: Skill::sSkillPreEngageData::Delete, Skill::sSkillPreEngageData::
     // Read / Write (SkillData.h). CheckSkillPreEngageCondition_2 / sub_58CC70 (Skill_CheckTargets):
     // SkillEngage.h.
     // sub_4EAD40 (out in eax, character in ecx): the TypeID of the equipped weapon (bits 11 .. 15:
@@ -501,7 +507,6 @@ public:
     float GetMonsterClassFactor();                          // 0x5874D0
     DWORD GetCurSkillID();                                  // rewrite helper
     BYTE GetLifeStateByte(int nIndex);                      // rewrite helper
-    void* GetParamBlock();                                  // rewrite helper
     // sub_4B3740 (ID in eax, the block +0x1EC of the character in edi; GParamKeeper.cpp): a value of
     // the parameter keeper.
     float GetRefParam(DWORD dwID);                          // rewrite helper
@@ -530,7 +535,6 @@ public:
     int IsAliveSiegeOrMonster();                            // SM address at the definition
     void ApplySetItemOptLevel2ThisGroup(int nValue, void* pArg); // SM address at the definition
     BYTE* GetBlockA30();                                    // SM address at the definition
-    void* GetForcedTarget();                                // SM address at the definition
     int GetHP();                                            // SM address at the definition
     BYTE GetMobRarity();                                    // SM address at the definition
     BYTE GetMurderState();                                  // SM address at the definition
@@ -541,6 +545,22 @@ public:
     BYTE* GetSkillBlock();                                  // SM address at the definition
     int IsMob();                                            // SM address at the definition
     BYTE& SendAbnormalFlag();                               // SM address at the definition
+    // sub_58E540 (target in eax; ZoeZoeRnd.cpp): TRUE when the character can be knocked down:
+    // its reference allows it (Knockdown bit 0), it is not down already (motion 8); a player
+    // not riding (life state +0x0E 1 asserts a ride), not in motion 18 / 4 and without a shield;
+    // the owner of a vehicle / cart not riding.
+    BYTE CanKnockDown();
+    // GObjRelationMgr.cpp (rewrite helper): the X / Z offset to another character
+    // (RegionID::GetOffset, sub_430AD0, with the regions of sub_485C10).
+    void GetOffsetTo(Vector3* pOut, CGObjChar* pTo);
+
+protected:
+    // The bodies of slots 169 / 170 of CGObjNPC and CGObjPC (sub_4C48D0 / sub_4C4940, folded by
+    // the linker; GObjNPC.cpp): 0x3026 {13, game ID, text} / {15, game ID, text, the arguments}
+    // to the region; nothing for an empty text (or no arguments). The slots return the 0 left
+    // in eax.
+    BOOL SendProxyChat(DWORD dwText);
+    BOOL SendProxyChatArgs(DWORD dwText, DWORD dwArgs);
 };
 
 C_ASSERT(FIELD_OFFSET(CGObjChar, m_Link) == 0x178);
@@ -576,7 +596,7 @@ BOOL TypeID_MatchFilter(DWORD dwTypeID, DWORD dwFilter);
 // Provided by later parts: what GObjChar.cpp calls. Raw offsets are fields of the derived
 // classes (CGObjPC, CGObjCOS, CGObjNPC) until those are declared.
 
-class CGameReferenceData;
+class CReferenceData;
 class CFlagWorldManager;
 class CBattleArenaManager;
 class CSiegeFortressMgr;
@@ -590,11 +610,6 @@ namespace Quest { class CQuestManager; }
 // GS56 / GS59: the event IDs every kill / pick is shared for (0xCE25FC; RegisterQuest,
 // sub_57FFE0, adds to it).
 extern std::vector<DWORD> g_vecGlobalEventID;
-// CGObjPC +0x1D18: the ridden object (slot 336 set).
-inline CGObjChar* GObjPC_GetRide(CGObjChar* pPC)
-{
-    return *(CGObjChar**)((BYTE*)pPC + 0x1D18);
-}
 // CGObjPC +0x21A4 / +0x21A8 / +0x21AC (the fixed walk and run speeds) are m_Transform's
 // bFixedSpeed / fWalkSpeed / fRunSpeed, +0x1CA0 (set when a talk starts, slot 227) m_bTalking
 // (GObjPC.h).
@@ -605,13 +620,9 @@ struct GOBJ_TALK_MENU_ITEM
 {
     DWORD   adw[3];
 };
-// CGObjNPC (GS37 ..): +0x1D24 the talk menu items, sub_4C93D0 (__stdcall NPC, player),
-// sub_4C95C0 (NPC in eax, out pushed), slot 400 (+0x640).
-inline std::vector<GOBJ_TALK_MENU_ITEM>& GObjNPC_GetTalkMenu(CGObjChar* pNPC)
-{
-    return *(std::vector<GOBJ_TALK_MENU_ITEM>*)((BYTE*)pNPC + 0x1D24);
-}
-void GObjNPC_Slot400(CGObjChar* pNPC, CGObjChar* pPC);
+// CGObjNPC (GS37 ..): sub_4C93D0 (__stdcall NPC, player), sub_4C95C0 (NPC in eax, out
+// pushed), slot 400 (+0x640, CGObjNPCNPC::OnTalkStart). The talk menu items are
+// CGObjNPCNPC::m_vecTalkMenu (+0x1D24).
 // sub_645790 / sub_669DD0: CFlagWorldManager::GetKisaengFlag (FlagWorld.h) /
 // CBattleArenaManager::GetNPCFlags (BattleArena.h).
 // sub_62ED60 / sub_62EDF0: CSiegeFortressMgr::HasStruct / CSiegeFortressMgr::HasActiveStruct
@@ -623,21 +634,13 @@ void GObjNPC_Slot400(CGObjChar* pNPC, CGObjChar* pPC);
 IBindingOptionOP* BindingOptionOP_New1();
 IBindingOptionOP* BindingOptionOP_New2();
 IBindingOptionOP* BindingOptionOP_New3();
-// GS121: the hwan levels of the reference data (vector +0x8CC) and sub_4AC7D0 (GS26; data in
-// edx, level pushed): the bonuses of a level.
-inline BYTE GameReferenceData_GetHwanLevelCount(CGameReferenceData* pRef)
-{
-    const std::vector<void*>& vec = *(const std::vector<void*>*)((BYTE*)pRef + 0x8CC);
-    return (BYTE)vec.size();
-}
+// One bonus of a hwan level (CReferenceData::GetHwanBonus).
 struct GOBJ_HWAN_BONUS
 {
     DWORD   dwKind;         // +0 'DABR' / 'UDPS' (HWAN_BONUS_*)
     BYTE    byValue;        // +4
     BYTE    pad5[3];
 };
-const std::vector<GOBJ_HWAN_BONUS>* GameReferenceData_GetHwanBonus(CGameReferenceData* pRef,
-                                                                   BYTE byLevel);
 // GS6 / DB: sub_42FC40 (the CreaterName column of the item record +0x34), sub_845D00 (list in
 // eax, table in ecx, record pushed: the binding options of a new item), sub_972210 (table in
 // ecx, record pushed: the record back to its table).

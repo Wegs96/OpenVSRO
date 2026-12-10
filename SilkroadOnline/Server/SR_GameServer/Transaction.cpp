@@ -33,6 +33,7 @@
 #include "SR_GameServer/GObjCOS.h"
 #include "SR_GameServer/MessengerMgr.h"        // CMessengerMgr::OnTrsFailed
 #include "SR_GameServer/EventArg.h"
+#include "SR_GameServer/Region.h"                 // CRegion::m_pRef
 
 namespace
 {
@@ -103,8 +104,8 @@ void UnlockCounted(const trs_wait_response* pJob, DWORD dwJID, const char* pszFo
     }
     BOOL bRegistered =
         GetSingleton_COverlappedJobMgr()->Find(pJob->m_dwOwnerID, 0) != NULL;
-    // BUG(GS-310): the lock count is printed as the query type and the query type as the count.
-    LogPrintf(0x2000000, pszFormat, pPC->m_nLockCount, pJob->m_byQueryType,
+    // The query type first, then the lock count (the binary swaps them).
+    LogPrintf(0x2000000, pszFormat, pJob->m_byQueryType, pPC->m_nLockCount,
               bRegistered);
 }
 
@@ -325,13 +326,13 @@ void CLogBuilder::GetFreeBattleTeamName(CGObjPC* pPC, std::string* pstrName)
 
 void CLogBuilder::FormatPosition(std::string* pstrPos, CGObj* pObj)
 {
-    void* pRegion = pObj->GetRegion();
+    const CRegion* pRegion = pObj->m_pRegion;
     if (!pRegion)
         return;
     const Vector3* pPos = pObj->GetPos();
     char szPos[0x200];
     if (StringCchPrintfA(szPos, sizeof(szPos), "%s(0x%x) (%d, %d)",
-                         GObjRegion_GetName(pRegion).c_str(), GObj_GetRegionID(pObj),
+                         pRegion->m_pRef->AreaName.c_str(), pObj->m_WorldContext.m_wRegionID,
                          (int)pPos->x, (int)pPos->z) != S_OK)
         BSAssertFail();
     pstrPos->assign(szPos, strlen(szPos));
@@ -740,15 +741,15 @@ void CLogBuilder::FillCharLog(_LogChar* pLog, const char* pszDesc, CGObjPC* pPC)
         {
             std::string strName("Unknown");
             std::string strGuild("Unknown");
-            CGObjChar* pOwner = GObjCOS_GetOwner((CGObj*)pObj);
+            CGObjChar* pOwner = static_cast<CGObjCOS*>(pObj)->GetOwner();
             if (pOwner)
             {
                 strName = ((CGObj*)pOwner)->GetName();
                 GObj_Cast(pOwner)->GetGuildName(&strGuild);
             }
-            // BUG(GS-300): asserts when the text was written, not when it failed.
+            // Asserts when the text was not written (the binary asserts on S_OK).
             if (StringCchPrintfA(szText, sizeof(szText), "[His(%s) guild:[%s]", strName.c_str(),
-                                 strGuild.c_str()) == S_OK)
+                                 strGuild.c_str()) != S_OK)
                 BSAssertFail();
             pLog->m_strDesc = szText;
         }
@@ -953,7 +954,7 @@ void CLogBuilder::FillCharLog(_LogChar* pLog, const char* pszDesc, CGObjPC* pPC)
             else if (GObj_Cast((CGObj*)pKiller)->IsPet())
             {
                 // A pet of another player: its owner's names.
-                CGObjChar* pOwner = GObjCOS_GetOwner((CGObj*)pKiller);
+                CGObjChar* pOwner = static_cast<CGObjCOS*>(pKiller)->GetOwner();
                 if (pOwner)
                 {
                     mine.Fill(pChar);
@@ -986,8 +987,7 @@ void CLogBuilder::FillCharLog(_LogChar* pLog, const char* pszDesc, CGObjPC* pPC)
     case 236:
     {
         // +10 is the fortress ID; the description is the item name.
-        RefSiegeFortress* pFortress = GameReferenceData_FindSiegeFortress(
-            GetSingleton_CGameReferenceData(), (int)pLog->m_dwData1);
+        RefSiegeFortress* pFortress = GetSingleton_CGameReferenceData()->FindSiegeFortress((int)pLog->m_dwData1);
         if (!pFortress)
         {
             BSAssertFail();
@@ -1021,11 +1021,10 @@ void CLogBuilder::FillCharLog(_LogChar* pLog, const char* pszDesc, CGObjPC* pPC)
         pLog->m_strDesc = pszDesc;
 }
 
-RefSiegeFortress* GameReferenceData_FindSiegeFortress(CGameReferenceData* pRef,
-                                                      int nFortressID)
+RefSiegeFortress* CReferenceData::FindSiegeFortress(int nFortressID)
 {
     const CReferenceData::RefSiegeFortressVector& vec =
-        reinterpret_cast<CReferenceData*>(pRef)->m_vecSiegeFortress;
+        m_vecSiegeFortress;
     for (CReferenceData::RefSiegeFortressVector::const_iterator it = vec.begin();
          it != vec.end(); ++it)
     {
@@ -1319,21 +1318,22 @@ BOOL CLogBuilder::FillItemLog(CGItem* pItem, const void* pParam, _LogItem* pLog,
 
     // The storage the from / to slots belong to.
     CGStorage* pStorage;
-    switch (pLog->m_abyStorageOpFromTo[0])
+    BYTE byStorage = pLog->m_abyStorageOpFromTo[0];
+    switch (byStorage)
     {
     case 3:
     case 4:
     case 5:
         if (!GObj_Cast(pObj)->IsPC())
             return AssertFalse();
-        pStorage = GObjChar_GetStorage(pChar, pLog->m_abyStorageOpFromTo[0] == 3 ? GOBJ_STORAGE_CHEST :
-                                              pLog->m_abyStorageOpFromTo[0] == 4 ? GOBJ_STORAGE_GUILD_CHEST :
-                                                                     GOBJ_STORAGE_AVATAR);
+        pStorage = static_cast<CGObjPC*>(pChar)->GetStorage(
+            byStorage == 3 ? GOBJ_STORAGE_CHEST
+                           : byStorage == 4 ? GOBJ_STORAGE_GUILD_CHEST : GOBJ_STORAGE_AVATAR);
         if (!pStorage->IsValid())
             return AssertFalse();
         break;
     default:
-        pStorage = GObjChar_GetStorage((CGObjChar*)pObj, GOBJ_STORAGE_INVENTORY);
+        pStorage = &((CGObjChar*)pObj)->m_Inventory;
         break;
     }
 
@@ -1510,7 +1510,7 @@ BOOL CLogBuilder::FillItemLog(CGItem* pItem, const void* pParam, _LogItem* pLog,
         if (GObj_Cast(pTo)->IsSpecialty())
         {
             BYTE byTrijobLevel =
-                TrijobBlock_GetLevel(&static_cast<CGObjPC*>(pChar)->m_Trijob);  // +0x1FB4
+                static_cast<CGObjPC*>(pChar)->m_Trijob.GetLevel();    // +0x1FB4
             if (StringCchPrintfA(szText, sizeof(szText), "%I64d, Trader JobLvl: %d",
                                  GetRemainGold(pChar), byTrijobLevel) != S_OK)
                 return AssertFalse();
@@ -1854,8 +1854,7 @@ BOOL CLogBuilder::FillItemLog(CGItem* pItem, const void* pParam, _LogItem* pLog,
     case 155:
     case 156:
         pLog->m_dwData = MakeLong((WORD)dwValue, (WORD)(DWORD_PTR)pParam);
-        // BUG(GS-301): tests the from slot item, then calls the item.
-        if (pFrom)
+        if (pFrom && pItem)
             pLog->m_dwRefItemID = GObj_Cast(pItem)->GetRefObjID();
         break;
 
@@ -1882,8 +1881,8 @@ BOOL CLogBuilder::FillItemLog(CGItem* pItem, const void* pParam, _LogItem* pLog,
         // The parameter is the kind: 1 socket, 2 / 3 a skill of the item added / erased.
         if (!pItem)
             break;
-        // BUG(GS-301): tests the item, then calls the from slot item.
-        pLog->m_dwRefItemID = GObj_Cast(pFrom)->GetRefObjID();
+        if (pFrom)
+            pLog->m_dwRefItemID = GObj_Cast(pFrom)->GetRefObjID();
         DWORD dwKind = (DWORD)(DWORD_PTR)pParam;
         pLog->m_dwData = dwKind;
         HRESULT hr;
@@ -1897,7 +1896,7 @@ BOOL CLogBuilder::FillItemLog(CGItem* pItem, const void* pParam, _LogItem* pLog,
         else if (dwKind == 2 || dwKind == 3)
         {
             const CReferenceData::RefSkillMap& skills =
-                reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData())->m_mapSkill;
+                GetSingleton_CGameReferenceData()->m_mapSkill;
             // sub_46C1F0: STL_tree_LowerBound_3 compares the key, so this is find() (an
             // unknown ID gives NULL).
             CReferenceData::RefSkillMap::const_iterator it = skills.find(pLog->m_dw64);
@@ -1967,7 +1966,7 @@ BOOL CLogBuilder::FillItemLog(CGItem* pItem, const void* pParam, _LogItem* pLog,
     {
         if (!pItem)
             break;
-        const BYTE* pRefObj = (const BYTE*)((CReferenceData*)((GetSingleton_CGameReferenceData())))->FindRefObj(GObj_Cast(pItem)->IsBolt());
+        const BYTE* pRefObj = (const BYTE*)GetSingleton_CGameReferenceData()->FindRefObj(GObj_Cast(pItem)->IsBolt());
         pLog->m_dwRefItemID = GObj_Cast(pItem)->IsBolt();
         pLog->m_dwData = GObj_Cast(pItem)->IsMPPotion();
         DWORD dwPacked;
@@ -2058,7 +2057,7 @@ BOOL CLogBuilder::FillOpenMarketLog(_LogItem* pLog, openmarket_goods* pGoods, CG
         int nDays = 0;
         GM_FormatTimestamp(&strText, &pGoods->RegDate);
         if (pGoods->UseCash)
-            nDays = pPC->GetService11Days();
+            nDays = pPC->GetOpenMarketTicketDays();
         if (StringCchPrintfA(szText, sizeof(szText), "(+%d Day),", nDays) != S_OK)
             break;
         strText.append(szText, strlen(szText));
@@ -2351,12 +2350,12 @@ void trs_wait_response::OnSuccess(CMsg* pMsg)
                 // sub_46C1F0: find in the skill map +0x888 (STL_tree_LowerBound_3 compares the
                 // key, an unknown ID gives NULL).
                 const CReferenceData::RefSkillMap& skills =
-                    reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData())
+                    GetSingleton_CGameReferenceData()
                         ->m_mapSkill;
                 CReferenceData::RefSkillMap::const_iterator it = skills.find(m_dwParam4);
                 const RefSkill* pSkill = it == skills.end() ? NULL : it->second;
                 if (pSkill)
-                    pTarget->m_SkillBlock.UseSkill(reinterpret_cast<const CSkillData*>(pSkill), 0, 0);
+                    pTarget->m_SkillBlock.UseSkill(pSkill, 0, 0);
                 else
                     BSAssertFail();
             }
@@ -2939,15 +2938,20 @@ int trs_sm_guildjob::Request()
 
 void trs_sm_guildjob::Lock()
 {
+    CGObjPC* pPC;
     switch (m_byQueryType)
     {
     case 0: case 1: case 3: case 9: case 10: case 11: case 16: case 17: case 19: case 20:
     case 21: case 30: case 33: case 36: case 42: case 43: case 44: case 46:
-        // BUG(GS-313): the player of the JID is called without a NULL check.
-        ((CGObjChar*)CGame::FindPCByJID(m_dwRequester))->SetAsyncQueryPending(1);
+        // A player who left in between is not locked.
+        pPC = CGame::FindPCByJID(m_dwRequester);
+        if (pPC)
+            ((CGObjChar*)pPC)->SetAsyncQueryPending(1);
         break;
     case 2:
-        ((CGObjChar*)CGame::FindPCByJID(m_dwTarget))->SetAsyncQueryPending(1);
+        pPC = CGame::FindPCByJID(m_dwTarget);
+        if (pPC)
+            ((CGObjChar*)pPC)->SetAsyncQueryPending(1);
         break;
     case 37: case 38: case 39: case 40: case 41: case 50:
         break;

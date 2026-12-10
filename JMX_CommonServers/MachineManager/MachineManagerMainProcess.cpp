@@ -31,7 +31,7 @@ bool CMachineManagerMainProcess::BuildModuleExePath(char* pszPath, const char* p
 
 // BUG(MM-003): without a window WM_CLOSE goes to the calling thread's own queue; such a module
 // is always terminated after the timeout.
-// BUG(MM-004): without a window any other process whose exe name starts with pszName is taken.
+// Without a window the process is found by its exe name "<pszName>.exe".
 bool CMachineManagerMainProcess::CloseOrTerminateProcess(const char* pszName)
 {
     DWORD dwProcessID;
@@ -92,7 +92,6 @@ static void WriteResult(CMsg* pReply, BYTE byResult, BYTE byError)
 
 // {BYTE module ID}: (re)starts <module dir>\<module name>.exe with the module directory as
 // current directory. A running instance is stopped first.
-// BUG(MM-002): the process and thread handles of the new process are never closed.
 void CMachineManagerMainProcess::OnMsg_6301(CMsg* pMsg, DWORD dwRelayID, DWORD, CMassiveMsg*)
 {
     BYTE byModuleID;
@@ -127,6 +126,9 @@ void CMachineManagerMainProcess::OnMsg_6301(CMsg* pMsg, DWORD dwRelayID, DWORD, 
             if (CreateProcessA(szPath, szPath, NULL, NULL, FALSE, 0, NULL,
                                g_ServerGlobals.szModuleDir, &si, &pi))
             {
+                // The new process runs on its own: its handles are not needed.
+                CloseHandle(pi.hThread);
+                CloseHandle(pi.hProcess);
                 BYTE byResult = 1;
                 pReply->WriteBytes(&byResult, 1);
             }

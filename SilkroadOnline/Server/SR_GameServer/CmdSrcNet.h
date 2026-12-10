@@ -56,10 +56,8 @@ public:
     {
         return 0;
     }
-    // Gives the source up. The result is what the original leaves in eax (callers ignore it):
-    // CCmdSrcNet the pointer its deleting destructor returns, AI::CTactics the delete
-    // reservation's result in al.
-    virtual DWORD_PTR Destroy() = 0;                                        // 8
+    // Gives the source up (CCmdSrcNet deletes itself, AI::CTactics reserves its deletion).
+    virtual void Destroy() = 0;                                             // 8
     // An ID of the source (AI::CTactics::vf09 0x53D840: the tactics ID; CCmdSrcNet: 0,
     // ReturnConst_0_6 0x559C70).
     virtual DWORD Slot09() = 0;                                             // 9
@@ -127,6 +125,7 @@ struct GAME_USER_INFO
     DWORD           dw18;                   // +18
     GAME_USER_EXTRA aExtra[2];              // +1C kinds 3 and 4
     BYTE            ab3E[0x12C - 0x3E];     // +3E
+    void Read(CMsg* pMsg);  // 0x439190
 };
 #pragma pack(pop)
 
@@ -152,9 +151,8 @@ public:
     virtual CMsg* AllocCmdMsg(WORD wOpcode);                                // 5
     // vf06 (0x40b770)
     virtual LONG ReleaseCmdMsg(CMsg* pMsg);                                 // 6
-    // vf08 (0x40b510): deletes the source; returns the pointer (what the deleting destructor
-    // leaves in eax).
-    virtual DWORD_PTR Destroy();                                            // 8
+    // vf08 (0x40b510): deletes the source.
+    virtual void Destroy();                                                 // 8
     // ReturnConst_0_6 (0x559C70)
     virtual DWORD Slot09()                                                  // 9
     {

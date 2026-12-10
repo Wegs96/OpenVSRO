@@ -156,7 +156,7 @@ void CGEventDaemon::OnTick()
     }
     for (std::vector<CEventDaemon_Action*>::iterator it = m_vecAction.begin();
          it != m_vecAction.end(); ++it)
-        (*it)->vf03(m_dwTick, m_dwTickCount);
+        (*it)->OnTick(m_dwTick, m_dwTickCount);
 }
 
 // sub_611DB0
@@ -325,7 +325,7 @@ void CGEventDaemon::Release()
 }
 
 // sub_612020 (manager in eax; the destructor sub_611770): every daemon of the map leaves the
-// game (Game_RemoveObject), then the map is emptied. eax: the map head (ignored).
+// game (Game_RemoveObject), then the map is emptied.
 void CEventDaemonMgr::RemoveAllDaemons()
 {
     for (DaemonMap::iterator it = m_mapDaemon.begin(); it != m_mapDaemon.end(); ++it)

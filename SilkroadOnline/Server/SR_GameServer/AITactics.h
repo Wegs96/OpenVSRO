@@ -49,7 +49,7 @@ class CGameWorld;
 
 class CMsgBlock;
 
-class CSkillData;
+struct RefSkill;
 
 struct RefAISkill;
 
@@ -99,6 +99,8 @@ struct AI_TARGET
     BYTE            bSet;                   // +0D 1 when set by a new target
     WORD            w0E;                    // +0E
     DWORD           dwTime;                 // +10 the AI tick it was set
+    AI::AI_TARGET* CopyFrom(const AI::AI_TARGET* pSrc);  // 0x545550
+    AI::AI_TARGET* Swap(AI::AI_TARGET* pB);  // 0x545580
 };
 
 C_ASSERT(sizeof(AI_TARGET) == 0x14);
@@ -132,8 +134,7 @@ public:
     // vf07 (0x53FDD0): to the current state (asserts and answers 1 without one).
     virtual int OnEvent(int nEvent, DWORD dwParam1, DWORD dwParam2);            // 7
     // vf08 (0x53F3B0): Reset (slot 13), then CGameAI deletes the tactics after the pass.
-    // Returns the delete reservation's result (only al is defined in the original).
-    virtual DWORD_PTR Destroy();                                                // 8
+    virtual void Destroy();                                                     // 8
     // vf09 (0x53D840): the tactics ID (slot 23).
     virtual DWORD Slot09();                                                     // 9
     // ReturnConst_1_3 (0x5ECFD0)
@@ -198,17 +199,14 @@ public:
     RefTacticsRow* SetupSkills();
     // sub_53FA70 (skill in edi, tactics in esi): a skill the owner's type / class may use goes
     // to the AI skill (the ranges grow with it).
-    void AddSkill(const CSkillData* pSkill);
+    void AddSkill(const RefSkill* pSkill);
     // sub_53FB20 (in eax): out of the squad, the squad data cleared; 0.
     int ResetSquad();
     // sub_53FBA0 (in eax): the target of the AI skill cleared; returns the AI skill.
     CAISkill* ClearSkillTarget();
-    // sub_53FBC0 (in eax; CAIState_SPAWN::Enter): the skill commands of the AI skill. No
-    // result: the original leaves the tactics or CAISkill::SendSkillCmds' eax (callers ignore
-    // it).
+    // sub_53FBC0 (in eax; CAIState_SPAWN::Enter): the skill commands of the AI skill.
     void SendSkillCmds();
-    // sub_53FBE0 (CAIState_DEAD::Update): the dead skill of the AI skill. No result: the
-    // original leaves the AI skill or CAISkill::UseDeadSkill's eax (callers ignore it).
+    // sub_53FBE0 (CAIState_DEAD::Update): the dead skill of the AI skill.
     void UseDeadSkill();
     // sub_53FD40 (in esi): the nest is told that the monster left (the ID by slot 9); no nest
     // any more. Returns the nest's answer, 0 without a nest.
@@ -299,7 +297,7 @@ public:
     bool CheckPosition();
     // sub_541DC0 (target in ecx, tactics in edi, skill in esi): the battle range becomes the
     // target's BC radius + the owner's + the skill range; 0 without one of them.
-    BYTE SetSkillBattleRange(CGObjChar* pTarget, const CSkillData* pSkill);
+    BYTE SetSkillBattleRange(CGObjChar* pTarget, const RefSkill* pSkill);
     // sub_541D70 (in esi): the HP grade of the owner (0 .. 4).
     int GetHPGrade();
 
@@ -458,6 +456,10 @@ public:
     GOBJ_PLACE      m_Place19C;             // +19C the same
     GOBJ_PLACE      m_HomePlace;            // +1B4 the nest's place or the place of Init
     float           m_fHomeRadius;          // +1CC
+    // sub_55E090 (slot in eax, tactics in ecx, place in ebx; target pushed; AISquad.cpp): the place
+    // of the squad slot around the target (the target's place for a slot below 0). The caller
+    // ignores the 1 it returns.
+    void GetSquadPlace(int nSlot, GOBJ_PLACE* pPlace, CGObjChar* pTarget);
 };
 
 C_ASSERT(sizeof(CTactics::PFN_ACTION) == 4);

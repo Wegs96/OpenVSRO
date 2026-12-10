@@ -10,6 +10,20 @@
 
 using ServerFramework::CMassiveMsg;
 
+// The names and dates of a console request go into the SQL text with their quotes doubled
+// (the original puts them in as they are).
+static std::string EscapeSqlQuotes(const std::string& str)
+{
+    std::string strOut;
+    for (std::string::size_type i = 0; i < str.size(); ++i)
+    {
+        if (str[i] == '\'')
+            strOut += '\'';
+        strOut += str[i];
+    }
+    return strOut;
+}
+
 // RunStatement of a statement job class (one copy per class).
 #define AQ_STATEMENT_RUN_IMPLEMENT(T)                                                       \
     int T::RunStatement(AQ_DBQuery& query, void* pRow, int nRowSize)                        \
@@ -19,8 +33,8 @@ using ServerFramework::CMassiveMsg;
         query.Setup(&trigger, 4);                                                           \
         if (pRow)                                                                           \
             query.SetRow(pRow, nRowSize);                                                   \
-        /* BUG(SM-307): the statement text is passed as the format string. */               \
-        return query.ExecuteFormat(m_strQuery.c_str());                                     \
+        /* "%s": the original passes the statement as the format string. */                 \
+        return query.ExecuteFormat("%s", m_strQuery.c_str());                               \
     }
 
 AQ_STATEMENT_RUN_IMPLEMENT(AQ_Statistics)
@@ -37,7 +51,6 @@ bool AQ_Statistics::ReadRequest(CMsg* pMsg, DWORD dwRelayID)
     m_strQuery.clear();
     *pMsg >> m_byQueryTarget;
 
-    // BUG(SM-308): the names and dates of the request go into the statement unchecked.
     char szQuery[0xC00];
     HRESULT hr;
     BYTE byValue = 0;
@@ -56,7 +69,7 @@ bool AQ_Statistics::ReadRequest(CMsg* pMsg, DWORD dwRelayID)
         *pMsg >> strFirst;
         *pMsg >> byValue;
         hr = StringCchPrintfA(szQuery, 0xC00, "exec _QueryStatics_CharLastLogout '%s',%d",
-                              strFirst.c_str(), byValue);
+                              EscapeSqlQuotes(strFirst).c_str(), byValue);
         break;
     case 4:
         *pMsg >> byValue;
@@ -83,7 +96,8 @@ bool AQ_Statistics::ReadRequest(CMsg* pMsg, DWORD dwRelayID)
         *pMsg >> strFirst;
         *pMsg >> strSecond;
         hr = StringCchPrintfA(szQuery, 0xC00, "exec _CASHITEM_STATISTIC '%s', '%s'",
-                              strFirst.c_str(), strSecond.c_str());
+                              EscapeSqlQuotes(strFirst).c_str(),
+                              EscapeSqlQuotes(strSecond).c_str());
         break;
     case 9:
         hr = StringCchPrintfA(szQuery, 0xC00,
@@ -105,7 +119,8 @@ bool AQ_Statistics::ReadRequest(CMsg* pMsg, DWORD dwRelayID)
         *pMsg >> strFirst;
         *pMsg >> strSecond;
         hr = StringCchPrintfA(szQuery, 0xC00, "exec _SMC_GOLD_INCREMENT_BY_TRADE %d, '%s', '%s'",
-                              byValue, strFirst.c_str(), strSecond.c_str());
+                              byValue, EscapeSqlQuotes(strFirst).c_str(),
+                              EscapeSqlQuotes(strSecond).c_str());
         break;
     case 25:
         if (StringCchPrintfA(szQuery, 0xC00, "exec _TrainingCampRanking") != S_OK)
@@ -119,13 +134,14 @@ bool AQ_Statistics::ReadRequest(CMsg* pMsg, DWORD dwRelayID)
         *pMsg >> strFirst;
         *pMsg >> byValue;
         hr = StringCchPrintfA(szQuery, 0xC00, "exec _Query_Statistics_RentItem '%s', %d",
-                              strFirst.c_str(), byValue);
+                              EscapeSqlQuotes(strFirst).c_str(), byValue);
         break;
     case 39:
         *pMsg >> strFirst;
         *pMsg >> strSecond;
         hr = StringCchPrintfA(szQuery, 0xC00, "exec _OPEN_MARKET_STATISTIC '%s', '%s'",
-                              strFirst.c_str(), strSecond.c_str());
+                              EscapeSqlQuotes(strFirst).c_str(),
+                              EscapeSqlQuotes(strSecond).c_str());
         break;
     default:
         pMsg->SkipRemaining();
@@ -169,7 +185,7 @@ void AQ_Statistics::BuildDescription()
 bool AQ_Statistics::Execute()
 {
     BeginResponse(AQ_OPCODE_STATISTICS);
-    AQ_WriteString(m_pResponse, m_strDesc);
+    m_pResponse->WriteString(m_strDesc.c_str());
 
     // Row layouts of the console per target.
     BYTE abRow[149];
@@ -298,7 +314,7 @@ void AQ_TrijobRanking::BuildDescription()
 bool AQ_TrijobRanking::Execute()
 {
     BeginResponse(AQ_OPCODE_TRIJOB_RANKING);
-    AQ_WriteString(m_pResponse, m_strDesc);
+    m_pResponse->WriteString(m_strDesc.c_str());
 
     BYTE abRow[23];
     AQ_DBQuery query;
@@ -350,19 +366,21 @@ bool AQ_UserDataSelector::ReadRequest(CMsg* pMsg, DWORD dwRelayID)
     *pMsg >> m_byQueryTarget;
     *pMsg >> strName;
 
-    // BUG(SM-308): the name goes into the statement unchecked.
     char szQuery[0xC00];
     HRESULT hr;
     switch (m_byQueryTarget)
     {
     case 1:
-        hr = StringCchPrintfA(szQuery, 0xC00, "_QueryUserCharByUserID '%s'", strName.c_str());
+        hr = StringCchPrintfA(szQuery, 0xC00, "_QueryUserCharByUserID '%s'",
+                              EscapeSqlQuotes(strName).c_str());
         break;
     case 2:
-        hr = StringCchPrintfA(szQuery, 0xC00, "_QueryUserCharByCharName '%s'", strName.c_str());
+        hr = StringCchPrintfA(szQuery, 0xC00, "_QueryUserCharByCharName '%s'",
+                              EscapeSqlQuotes(strName).c_str());
         break;
     case 3:
-        hr = StringCchPrintfA(szQuery, 0xC00, "_QueryUserCharByNickName '%s'", strName.c_str());
+        hr = StringCchPrintfA(szQuery, 0xC00, "_QueryUserCharByNickName '%s'",
+                              EscapeSqlQuotes(strName).c_str());
         break;
     default:
         pMsg->SkipRemaining();
@@ -398,7 +416,7 @@ bool AQ_UserDataSelector::ReadRequest(CMsg* pMsg, DWORD dwRelayID)
 bool AQ_UserDataSelector::Execute()
 {
     BeginResponse(AQ_OPCODE_USER_DATA_SELECT);
-    AQ_WriteString(m_pResponse, m_strDesc);
+    m_pResponse->WriteString(m_strDesc.c_str());
 
     BYTE abRow[192];
     AQ_DBQuery query;

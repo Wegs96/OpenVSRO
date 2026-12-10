@@ -17,7 +17,7 @@
 #include "SR_GameServer/GameWorld.h"          // CGameWorld::GetLayer
 #include "SR_GameServer/GObjMob.h"            // CGObjMob::m_dw1D20
 #include "SR_GameServer/GameEventArg.h"       // CGameEventArg::Read
-#include "SR_GameServer/GObjNPCNPC.h"         // GameReferenceData_FindEventZoneByName
+#include "SR_GameServer/GObjNPCNPC.h"         // CReferenceData::FindEventZoneByName
 #include "SR_GameServer/GObjPC.h"             // CGObjPC::GetLevel
 
 namespace
@@ -114,8 +114,7 @@ int CGameTriggerCondition::Init(const RefTriggerCondition* pRef, CGameTrigger* p
 {
     if (!pRef || !pTrigger)
         return 0;
-    const RefTriggerCommon* pCommon = reinterpret_cast<CReferenceData*>(
-        GetSingleton_CGameReferenceData())->FindTriggerCommon(pRef->RefTriggerCommonID);
+    const RefTriggerCommon* pCommon = GetSingleton_CGameReferenceData()->FindTriggerCommon(pRef->RefTriggerCommonID);
     if (!SetFromRef(pCommon))
         return 0;
     DWORD dwOnTrue = TriggerCondition_ParseResult(pRef->OnTrue);
@@ -140,11 +139,10 @@ int CGameTriggerCondition::Init(const RefTriggerCondition* pRef, CGameTrigger* p
 
 // sub_6922E0: the range of the group in the multimap +0xC24 of the reference data (the end
 // first: upper_bound, then lower_bound). A duplicate ValueCodeName128 keeps the first entry
-// (the copy of the second leaks).
+// (the copy of the second is deleted).
 BOOL CGameTriggerCondition::LoadParams(const std::string& strGroup)
 {
-    CReferenceData::RefTriggerConditionParamMap& mmapParam = reinterpret_cast<CReferenceData*>(
-        GetSingleton_CGameReferenceData())->m_mmapTriggerConditionParam;
+    CReferenceData::RefTriggerConditionParamMap& mmapParam = GetSingleton_CGameReferenceData()->m_mmapTriggerConditionParam;
     CReferenceData::RefTriggerConditionParamMap::iterator itEnd = mmapParam.upper_bound(strGroup);
     for (CReferenceData::RefTriggerConditionParamMap::iterator it = mmapParam.lower_bound(strGroup);
          it != itEnd; ++it)
@@ -153,11 +151,15 @@ BOOL CGameTriggerCondition::LoadParams(const std::string& strGroup)
         CGameTriggerParam* pParam = pRow ? new CGameTriggerParam(*pRow) : NULL;
         if (!pParam)
         {
+            for (GameTriggerParamMap::iterator itParam = m_mapParam.begin();
+                 itParam != m_mapParam.end(); ++itParam)
+                delete itParam->second;
             m_mapParam.clear();
             BSAssertFail();
             return FALSE;
         }
-        m_mapParam.insert(GameTriggerParamMap::value_type(pParam->m_strName, pParam));
+        if (!m_mapParam.insert(GameTriggerParamMap::value_type(pParam->m_strName, pParam)).second)
+            delete pParam;
     }
     return TRUE;
 }
@@ -231,8 +233,7 @@ CGameTriggerCondition* CGameTriggerCondition::Create(const RefTriggerCondition* 
 {
     if (!pRef || !pTrigger)
         return NULL;
-    const RefTriggerCommon* pCommon = reinterpret_cast<CReferenceData*>(
-        GetSingleton_CGameReferenceData())->FindTriggerCommon(pRef->RefTriggerCommonID);
+    const RefTriggerCommon* pCommon = GetSingleton_CGameReferenceData()->FindTriggerCommon(pRef->RefTriggerCommonID);
     BYTE byTID1 = (BYTE)pCommon->TID1;
     BYTE byTID2 = (BYTE)pCommon->TID2;
     BYTE byTID3 = (BYTE)pCommon->TID3;
@@ -265,8 +266,13 @@ CGameTriggerCondition* CGameTriggerCondition::Create(const RefTriggerCondition* 
         BSAssertFail();
         return NULL;
     }
-    if (!pCondition || pCondition->Init(pRef, pTrigger) != 1)
+    if (!pCondition)
         return NULL;
+    if (pCondition->Init(pRef, pTrigger) != 1)
+    {
+        pCondition->Release();                  // a failed set-up goes back to its pool
+        return NULL;
+    }
     return pCondition;
 }
 
@@ -462,7 +468,7 @@ const BYTE* TriggerCondition_FindZoneParam(GameTriggerParamMap& mapParam)
         BSAssertFail();
         return NULL;
     }
-    return GameReferenceData_FindEventZoneByName(GetSingleton_CGameReferenceData(), strZone);
+    return GetSingleton_CGameReferenceData()->FindEventZoneByName(strZone);
 }
 
 }  // namespace
@@ -541,9 +547,7 @@ void CGameTriggerCondition_MONSTER_KILL::Clear()
 int CGameTriggerCondition_MONSTER_KILL::Init(const RefTriggerCondition* pRef,
                                              CGameTrigger* pTrigger)
 {
-    // BUG(GS-2712): the base's set-up runs twice; the parameter copies of the first
-    // LoadParams stay in the map or leak.
-    CGameTriggerCondition::Init(pRef, pTrigger);
+    // The base's set-up runs once (the binary calls it twice).
     if (!CGameTriggerCondition::Init(pRef, pTrigger))
         return 0;
     CGameTriggerParam* pParam = m_mapParam[std::string("MONSTER_SELECT")];
@@ -559,7 +563,7 @@ int CGameTriggerCondition_MONSTER_KILL::Init(const RefTriggerCondition* pRef,
         return 0;
     }
     const BYTE* pObjRef =
-        GameReferenceData_FindObjByCodeName(GetSingleton_CGameReferenceData(), strCodeName);
+        GetSingleton_CGameReferenceData()->FindObjByCodeName(strCodeName);
     if (!pObjRef)
         return 0;
     m_dwRefObjID = *(const DWORD*)(pObjRef + 8);
@@ -740,9 +744,8 @@ int CGameTriggerCondition_MONSTER_HIVE_KILL::Init(const RefTriggerCondition* pRe
 int CGameTriggerCondition_MONSTER_RARITY_KILL::Init(const RefTriggerCondition* pRef,
                                                    CGameTrigger* pTrigger)
 {
-    // BUG(GS-3413): the base's set-up runs twice (the first result is ignored); the second
-    // LoadParams finds every name in the map already and leaks its parameter copies.
-    CGameTriggerCondition::Init(pRef, pTrigger);
+    // The binary runs the base's set-up twice (the first result ignored); the second LoadParams
+    // found every name in the map already and leaked its parameter copies.
     if (!CGameTriggerCondition::Init(pRef, pTrigger))
         return 0;
     CGameTriggerParam* pRarity = m_mapParam[std::string("NUM_INPUT", 9)];
@@ -761,8 +764,7 @@ int CGameTriggerCondition_MONSTER_RARITY_KILL::Init(const RefTriggerCondition* p
 int CGameTriggerCondition_MONSTER_LEVEL_KILL::Init(const RefTriggerCondition* pRef,
                                                   CGameTrigger* pTrigger)
 {
-    // BUG(GS-3413): as MONSTER_RARITY_KILL, the base's set-up runs twice.
-    CGameTriggerCondition::Init(pRef, pTrigger);
+    // As MONSTER_RARITY_KILL, the base's set-up runs once (twice in the binary).
     if (!CGameTriggerCondition::Init(pRef, pTrigger))
         return 0;
     CGameTriggerParam* pSign = m_mapParam[std::string("SIGN_SELECT", 0xB)];
@@ -833,7 +835,7 @@ int CGameTriggerCondition_VARIABLE_SINGLE::Init(const RefTriggerCondition* pRef,
     CGameTrigger* pOwner = m_pTrigger;
     if (!pOwner)
         return 0;
-    RefTriggerVariable* pRow = reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData())
+    RefTriggerVariable* pRow = GetSingleton_CGameReferenceData()
                                    ->FindTriggerVariable(pOwner->m_nRefTriggerID, strName);
     if (!pRow)
         return 0;

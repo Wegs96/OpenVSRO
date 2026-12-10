@@ -25,12 +25,23 @@
 static const char* const GSTORAGEOP_FILE =
     "D:\\WORK2005\\Source\\SilkroadOnline\\Server\\SR_GameServer\\GStorageOP.cpp";
 
-// The slots that only a derived operation supports.
-static void GStorageOP_LogIllegal(const char* pszFunc, int nLine)
+void CGStorageOP::LogIllegal(const char* pszFunc, int nLine)
 {
     LogPrintf(0x2000001, "## Illegal Function Entered!## %s, %s, %d ", GSTORAGEOP_FILE, pszFunc,
               nLine);
     BSAssertFail();
+}
+
+// sub_4BC070
+BOOL CGStorageOP::CanStoreNonSpecialty(CGItem* pItem)
+{
+    return GObj_Cast(pItem)->IsSpecialty() == 0;
+}
+
+void CGStorageOP::LogIntegrity(const char* pszFormat, const char* pszItem, int nSlot,
+                               CGObj* pOwner)
+{
+    LogPrintf(0x2000000, pszFormat, pOwner->GetCharName(), nSlot, pszItem);
 }
 
 CChunkAllocatorST<CGStorageOP> CGStorageOP::s_Pool(NULL, 0, 500, "CGStorageOP");
@@ -45,7 +56,7 @@ BOOL CGStorageOP::SetItem(CGStorage* pStorage, int nSlot, CGItem* pItem)
     if (!pOwner)
         BSAssertFail();
     pItem->SetOwner(pOwner);
-    GStorage_GetSlots(pStorage).at(nSlot) = pItem;
+    pStorage->GetSlots().at(nSlot) = pItem;
     return 1;
 }
 
@@ -54,7 +65,7 @@ CGItem* CGStorageOP::PopItem(CGStorage* pStorage, int nSlot)
 {
     if (nSlot < 0 || nSlot >= pStorage->m_nSize)
         return NULL;
-    std::vector<CGItem*>& vecSlots = GStorage_GetSlots(pStorage);
+    std::vector<CGItem*>& vecSlots = pStorage->GetSlots();
     CGItem* pItem = vecSlots.at(nSlot);
     vecSlots.at(nSlot) = NULL;
     return pItem;
@@ -71,7 +82,7 @@ BOOL CGStorageOP::MoveItem(CGStorage* pStorage, int nFrom, int nTo)
     if (!pFrom || pTo)
         return 0;
     CGItem* pItem = PopItem(pStorage, nFrom);
-    GStorage_GetSlots(pStorage).at(nTo) = pItem;
+    pStorage->GetSlots().at(nTo) = pItem;
     return 1;
 }
 
@@ -80,7 +91,7 @@ CGItem* CGStorageOP::GetItem(CGStorage* pStorage, int nSlot)
 {
     if (nSlot < 0 || nSlot >= pStorage->m_nSize)
         return NULL;
-    return GStorage_GetSlots(pStorage).at(nSlot);
+    return pStorage->GetSlots().at(nSlot);
 }
 
 // CGStorageOP::vf06 (0x4B9C60)
@@ -89,7 +100,7 @@ CGItem* CGStorageOP::SplitItemTo(CGStorage* pStorage, int nFrom, int nTo, int nC
     int nSlots = pStorage->m_nSize;
     if (nFrom < 0 || nFrom >= nSlots || nTo < 0 || nTo >= nSlots)
         return NULL;
-    std::vector<CGItem*>& vecSlots = GStorage_GetSlots(pStorage);
+    std::vector<CGItem*>& vecSlots = pStorage->GetSlots();
     CGItem* pItem = vecSlots.at(nFrom);
     if (!pItem)
         return NULL;
@@ -115,7 +126,7 @@ BOOL CGStorageOP::SwapItem(CGStorage* pStorage, int nSlot1, int nSlot2)
     int nCount = pStorage->m_nSize;
     if (nSlot1 < 0 || nSlot1 >= nCount || nSlot2 < 0 || nSlot2 >= nCount)
         return 0;
-    std::vector<CGItem*>& vecSlots = GStorage_GetSlots(pStorage);
+    std::vector<CGItem*>& vecSlots = pStorage->GetSlots();
     CGItem* pItem1 = vecSlots.at(nSlot1);
     CGItem* pItem2 = vecSlots.at(nSlot2);
     if (!pItem1 || !pItem2)
@@ -174,7 +185,7 @@ BYTE CGStorageOP::FindFirstEmptySlot(CGStorage* pStorage, int nFirst)
     int nCount = pStorage->m_nSize;
     if (nFirst > nCount)
         return 0xFF;
-    std::vector<CGItem*>& vecSlots = GStorage_GetSlots(pStorage);
+    std::vector<CGItem*>& vecSlots = pStorage->GetSlots();
     for (int i = nFirst; i < nCount; ++i)
     {
         if (!vecSlots.at(i))
@@ -192,7 +203,7 @@ BYTE CGStorageOP::FindTotalEmptySlot(CGStorage* pStorage, int nFirst)
     int nCount = pStorage->m_nSize;
     if (nFirst > nCount)
         return 0xFF;
-    std::vector<CGItem*>& vecSlots = GStorage_GetSlots(pStorage);
+    std::vector<CGItem*>& vecSlots = pStorage->GetSlots();
     for (int i = nFirst; i < nCount; ++i)
     {
         if (!vecSlots.at(i))
@@ -209,7 +220,7 @@ CGItem* CGStorageOP::FindSameItem(CGStorage* pStorage, BOOL bInDB, CGItem* pItem
     int nCount = pStorage->m_nSize;
     if (nFirst < 0 || nFirst >= nCount)
         return NULL;
-    std::vector<CGItem*>& vecSlots = GStorage_GetSlots(pStorage);
+    std::vector<CGItem*>& vecSlots = pStorage->GetSlots();
     for (int i = nFirst; i < nCount; ++i)
     {
         CGItem* pSlotItem = vecSlots.at(i);
@@ -237,7 +248,7 @@ CGItem* CGStorageOP::FindItemHasSameTID(CGStorage* pStorage, BOOL bInDB, int nFi
     *pbySlot = 0xFF;
     if (nFirst < 0 || nEnd > pStorage->m_nSize || nFirst > nEnd)
         return NULL;
-    std::vector<CGItem*>& vecSlots = GStorage_GetSlots(pStorage);
+    std::vector<CGItem*>& vecSlots = pStorage->GetSlots();
     for (int i = nFirst; i < nEnd; ++i)
     {
         CGItem* pItem = vecSlots.at(i);
@@ -276,7 +287,7 @@ CGItem* CGStorageOP::FindItemHasSameRefObj(CGStorage* pStorage, BOOL bInDB, int 
         return NULL;
     if (nFirst < 0 || nEnd > pStorage->m_nSize || nFirst > nEnd)
         return NULL;
-    std::vector<CGItem*>& vecSlots = GStorage_GetSlots(pStorage);
+    std::vector<CGItem*>& vecSlots = pStorage->GetSlots();
     for (int i = nFirst; i < nEnd; ++i)
     {
         CGItem* pItem = vecSlots.at(i);
@@ -310,7 +321,7 @@ BYTE CGStorageOP::FindItemSlotFrom(CGStorage* pStorage, CGItem* pItem, int nFirs
     int nCount = pStorage->m_nSize;
     if (nFirst < 0 || nFirst > nCount)
         return 0xFF;
-    std::vector<CGItem*>& vecSlots = GStorage_GetSlots(pStorage);
+    std::vector<CGItem*>& vecSlots = pStorage->GetSlots();
     for (int i = nFirst; i < nCount; ++i)
     {
         if (vecSlots.at(i) == pItem)
@@ -336,7 +347,7 @@ CGItem* CGStorageOP::FindItemByDBIDInRange(CGStorage* pStorage, __int64 nID64, i
         nLast = nFirst;
     else if (nLast >= nCount)
         nLast = nCount;
-    std::vector<CGItem*>& vecSlots = GStorage_GetSlots(pStorage);
+    std::vector<CGItem*>& vecSlots = pStorage->GetSlots();
     CGItem* pItem = NULL;
     for (int i = nFirst; i < nLast; ++i)
     {
@@ -367,7 +378,7 @@ int CGStorageOP::CountCanBeMerged(CGStorage* pStorage, int nSlot, CGItem* pItem)
 {
     if (nSlot < 0 || nSlot >= pStorage->m_nSize)
         return 0;
-    CGItem* pDest = GStorage_GetSlots(pStorage).at(nSlot);
+    CGItem* pDest = pStorage->GetSlots().at(nSlot);
     if (!pDest || pDest->GetRecord()->ID64 == 0)
         return 0;
     int nMerge = 0;
@@ -383,7 +394,7 @@ int CGStorageOP::CountItemsHasSameRefObj(CGStorage* pStorage, BOOL bInDB, int nF
     if (nFirst < 0 || nEnd > pStorage->m_nSize || nFirst > nEnd)
         return 0;
     int nTotal = 0;
-    std::vector<CGItem*>& vecSlots = GStorage_GetSlots(pStorage);
+    std::vector<CGItem*>& vecSlots = pStorage->GetSlots();
     for (int i = nFirst; i < nEnd; ++i)
     {
         CGItem* pItem = vecSlots.at(i);
@@ -406,7 +417,7 @@ void CGStorageOP::CountItemsOfSet(CGStorage* pStorage, int nSetID, BYTE* pbyCoun
         *pbyCount = 0;
         return;
     }
-    std::vector<CGItem*>& vecSlots = GStorage_GetSlots(pStorage);
+    std::vector<CGItem*>& vecSlots = pStorage->GetSlots();
     for (int i = 0; i < 13; ++i)
     {
         CGItem* pItem = vecSlots.at(i);
@@ -423,7 +434,7 @@ int CGStorageOP::CountItem(CGStorage* pStorage, int nFirst, int nEnd, int nOccup
     if (nFirst < 0 || nEnd > pStorage->m_nSize)
         return 0;
     int nTotal = 0;
-    std::vector<CGItem*>& vecSlots = GStorage_GetSlots(pStorage);
+    std::vector<CGItem*>& vecSlots = pStorage->GetSlots();
     for (int i = nFirst; i < nEnd; ++i)
     {
         if (vecSlots.at(i) ? nOccupied == 1 : nOccupied == 0)
@@ -444,7 +455,7 @@ CGItem* CGStorageOP::GetFirstItem(CGStorage* pStorage, int nFirst, int nEnd, BYT
     *pbySlot = 0xFF;
     if (nFirst < 0 || nEnd > pStorage->m_nSize || nFirst >= nEnd)
         return NULL;
-    std::vector<CGItem*>& vecSlots = GStorage_GetSlots(pStorage);
+    std::vector<CGItem*>& vecSlots = pStorage->GetSlots();
     for (int i = nFirst; i < nEnd; ++i)
     {
         if (vecSlots.at(i))
@@ -459,7 +470,7 @@ CGItem* CGStorageOP::GetFirstItem(CGStorage* pStorage, int nFirst, int nEnd, BYT
 // CGStorageOP::vf25 (0x4BA100)
 BYTE CGStorageOP::RandomSelectNonEmptySlotForDeathPenalty(CGStorage* pStorage, DWORD dwArg)
 {
-    GStorageOP_LogIllegal("CGStorageOP::RandomSelectNonEmptySlotForDeathPenalty", 330);
+    LogIllegal("CGStorageOP::RandomSelectNonEmptySlotForDeathPenalty", 330);
     return 0xFF;
 }
 
@@ -469,7 +480,7 @@ BOOL CGStorageOP::ItemExists(CGStorage* pStorage, int nFirst)
     if (nFirst < 0)
         nFirst = 0;
     int nCount = pStorage->m_nSize;
-    std::vector<CGItem*>& vecSlots = GStorage_GetSlots(pStorage);
+    std::vector<CGItem*>& vecSlots = pStorage->GetSlots();
     for (int i = nFirst; i < nCount; ++i)
     {
         if (vecSlots.at(i))
@@ -481,7 +492,7 @@ BOOL CGStorageOP::ItemExists(CGStorage* pStorage, int nFirst)
 // CGStorageOP::vf28 (0x4BA6A0)
 void CGStorageOP::MakeAllItemOfflined(CGStorage* pStorage)
 {
-    std::vector<CGItem*>& vecSlots = GStorage_GetSlots(pStorage);
+    std::vector<CGItem*>& vecSlots = pStorage->GetSlots();
     for (std::vector<CGItem*>::iterator it = vecSlots.begin(); it != vecSlots.end(); ++it)
     {
         if (!*it)
@@ -569,7 +580,7 @@ void CGStorageOP::WriteRangeToStream(CGStorage* pStorage, int nFirst, int nEnd,
 // CGStorageOP::vf31 (0x4BA910)
 void CGStorageOP::RefreshEquipParamEntryForPC(CGStorage* pStorage, DWORD dwArg)
 {
-    GStorageOP_LogIllegal("CGStorageOP::RefreshEquipParamEntryForPC", 781);
+    LogIllegal("CGStorageOP::RefreshEquipParamEntryForPC", 781);
 }
 
 // CGStorageOP::vf32 (0x4BA940)
@@ -581,7 +592,7 @@ void CGStorageOP::RefreshEngagedCOSItem(CGStorage* pStorage, std::vector<CharDat
         BSAssertFail();
         return;
     }
-    std::vector<CGItem*>& vecSlots = GStorage_GetSlots(pStorage);
+    std::vector<CGItem*>& vecSlots = pStorage->GetSlots();
     unsigned int nSize = vecSlots.size();
     for (unsigned int i = (nType != 0) ? 0 : 13; i < nSize; ++i)
     {
@@ -609,14 +620,14 @@ void CGStorageOP::RefreshEngagedCOSItem(CGStorage* pStorage, std::vector<CharDat
 // CGStorageOP::vf33 (0x4BAAB0)
 BOOL CGStorageOP::CheckEquipsetIntegrity(CGStorage* pStorage)
 {
-    GStorageOP_LogIllegal("CGStorageOP::CheckEquipsetIntegrity", 839);
+    LogIllegal("CGStorageOP::CheckEquipsetIntegrity", 839);
     return 0;
 }
 
 // CGStorageOP::vf34 (0x4BAAE0)
 BOOL CGStorageOP::CheckAvatarsetIntegrity(CGStorage* pStorage)
 {
-    GStorageOP_LogIllegal("CGStorageOP::CheckAvatarsetIntegrity", 847);
+    LogIllegal("CGStorageOP::CheckAvatarsetIntegrity", 847);
     return 0;
 }
 
@@ -626,7 +637,7 @@ void CGStorageOP::ProtectItemsFromPenaltyDrop(CGStorage* pStorage, int nProtect)
     if (!pStorage->GetOwner() || pStorage->GetType() == -1)
         return;
     int nCount = pStorage->m_nSize;
-    std::vector<CGItem*>& vecSlots = GStorage_GetSlots(pStorage);
+    std::vector<CGItem*>& vecSlots = pStorage->GetSlots();
     for (int i = 0; i < nCount; ++i)
     {
         CGItem* pItem = vecSlots.at(i);
@@ -736,34 +747,34 @@ BOOL CGStorageOP::InsertItemWithCreatedItemInDataBase(CGStorage* pStorage, DWORD
 // CGStorageOP::vf37 (0x4BAEA0)
 void CGStorageOP::CheckRentalItemValidity(CGStorage* pStorage)
 {
-    GStorageOP_LogIllegal("CGStorageOP::CheckRentalItemValidity", 980);
+    LogIllegal("CGStorageOP::CheckRentalItemValidity", 980);
 }
 
 // CGStorageOP::vf38 (0x4BAED0)
 BOOL CGStorageOP::PushItem(CGStorage* pStorage, DWORD dwArg1, DWORD dwArg2)
 {
-    GStorageOP_LogIllegal("CGStorageOP::PushItem", 988);
+    LogIllegal("CGStorageOP::PushItem", 988);
     return 0;
 }
 
 // CGStorageOP::vf39 (0x4BAF00)
 BOOL CGStorageOP::AttachLinkedStorageToItem(CGStorage* pStorage, DWORD dwArg)
 {
-    GStorageOP_LogIllegal("CGStorageOP::AttachLinkedStorageToItem", 1006);
+    LogIllegal("CGStorageOP::AttachLinkedStorageToItem", 1006);
     return 0;
 }
 
 // CGStorageOP::vf40 (0x4BAF30)
 BOOL CGStorageOP::CanPushItem(CGStorage* pStorage, DWORD dwArg)
 {
-    GStorageOP_LogIllegal("CGStorageOP::CanPushItem", 1014);
+    LogIllegal("CGStorageOP::CanPushItem", 1014);
     return 0;
 }
 
 // CGStorageOP::vf41 (0x4BAF60)
 BYTE CGStorageOP::GetLatestAvailableSlot(CGStorage* pStorage)
 {
-    GStorageOP_LogIllegal("CGStorageOP::GetLatestAvailableSlot", 1022);
+    LogIllegal("CGStorageOP::GetLatestAvailableSlot", 1022);
     return 0;
 }
 
@@ -771,13 +782,13 @@ BYTE CGStorageOP::GetLatestAvailableSlot(CGStorage* pStorage)
 void CGStorageOP::ApplySetItemOptLevel2ThisGroup(CGStorage* pStorage, DWORD dwArg1, 
                                                  DWORD dwArg2)
 {
-    GStorageOP_LogIllegal("CGStorageOP::ApplySetItemOptLevel2ThisGroup", 1030);
+    LogIllegal("CGStorageOP::ApplySetItemOptLevel2ThisGroup", 1030);
 }
 
 // CGStorageOP::vf43 (0x4BAFC0)
 void CGStorageOP::UpdateRentItemInEquipSlot(CGStorage* pStorage)
 {
-    GStorageOP_LogIllegal("CGStorageOP::UpdateRentItemInEquipSlot", 1039);
+    LogIllegal("CGStorageOP::UpdateRentItemInEquipSlot", 1039);
 }
 
 // CGStorageOP::vf44 (0x4B9A80)

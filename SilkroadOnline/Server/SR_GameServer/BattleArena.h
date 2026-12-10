@@ -20,7 +20,7 @@ class CMsg;
 
 // ---------------------------------------------------------------------------------------------
 // The NPC data of an arena (the 0x4C-byte records of the reference data map +0xAA4 under the
-// code name of the arena's game world, GameReferenceData_FindAA4ByName). Only the fields the
+// code name of the arena's game world, CReferenceData::FindAA4ByName). Only the fields the
 // ported code reads are named.
 
 struct SBattleArenaNPCData
@@ -49,21 +49,6 @@ C_ASSERT(sizeof(SBattleArenaNPCData) == 0x4C);
 
 // CBattleArenaInfoFlag (the flag arena): BattleArenaInfoFlag.h.
 
-
-// sub_669270 (player in esi, value pushed; the arena code): 0x34D2 {0xFF, value} to the player;
-// nothing without one.
-void BattleArena_SendNotify(CGObj* pPC, BYTE byValue);
-
-// sub_6692D0 (player in edi, two values pushed; sub_667B40): 0x34D2 {0xFF, 0, value 1, value 2}
-// to the player; nothing without one.
-void BattleArena_SendNotify2(CGObj* pPC, BYTE byValue1, BYTE byValue2);
-
-// sub_669070 (__fastcall player, arena; result 0 won / 1 lost / 2 draw, packet; sub_668E20):
-// the reward of the player: the arena's rate of the result times GUST_Mob_Exp of the player's
-// level (x87, truncated), the coins by result and arena kind (won 1 / 2, else 5 / 7: 1 and 5 for
-// the kinds 0 and 1) into the packet, "ITEM_ETC_ARENA_COIN" (a full inventory, 0x1807: notice
-// 0xF2, no coins logged), the reward through slot 92, the log 239 / 5 "<result> <coins>".
-void BattleArena_GiveReward(CGObj* pPC, CBattleArenaInfo* pArena, BYTE byResult, CMsg* pMsg);
 
 // sub_669F70 (world ID pushed, read as its low WORD; the arena infos' slots 1 / 4,
 // CGameWorld_BattleArena::vf13, sub_662D00): the game world manager has the world in its map

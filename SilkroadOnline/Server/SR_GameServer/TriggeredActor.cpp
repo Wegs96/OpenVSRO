@@ -19,7 +19,7 @@
 #include "ServerCommon/ByteStream.h"
 #include "SR_GameServer/GameServerExtern.h"    // CMainProcess::SendToShardManager, CGame::FindPCByJID
 #include "SR_GameServer/GItemEquip.h"          // CGObjPC::IsInFreeBattleTeam
-#include "SR_GameServer/GItemMonsterCapsule.h" // GameReferenceData_FindSkillByCodeName
+#include "SR_GameServer/GItemMonsterCapsule.h" // CReferenceData::FindSkillByCodeName
 #include "SR_GameServer/GObj.h"
 #include "SR_GameServer/EventHandlers.h"       // CEventHandlers::AddBeforeHandler
 #include "SR_GameServer/GObjPC.h"
@@ -37,7 +37,7 @@
 #include "ServerCommon/ShardDB.h"               // GetSingleton_CShardDB
 #include "SR_GameServer/EventArg.h"             // CGameWorldMgr::FindWorld / SpawnMonster
 #include "SR_GameServer/GameAI.h"               // CGameAI::FindForRef
-#include "SR_GameServer/GameExtern.h"           // GameReferenceData_FindObjByCodeName
+#include "SR_GameServer/GameExtern.h"           // CReferenceData::FindObjByCodeName
 #include "SR_GameServer/GameWorld.h"            // CGameWorld::GetWorldMap
 #include "SR_GameServer/GameWorldExtern.h"      // GameWorld_FindRegion, g_pRegionManager
 #include "SR_GameServer/GObjChar.h"             // DBTable_ReleaseRecord
@@ -48,7 +48,7 @@
 #include "SR_GameServer/AsyncQuery.h"              // AQ_BrutalQuery
 #include "SR_GameServer/ZoeZoeRnd.h"
 #include "SR_GameServer/CmdSrcNet.h"            // CCmdSource
-#include "SR_GameServer/GObjMoverByCmd.h"       // GOBJ_MOVE_INFO, MoveInfo_Write
+#include "SR_GameServer/GObjMoverByCmd.h"       // GOBJ_MOVE_INFO, GOBJ_MOVE_INFO::Write
 #include "NavMesh_new/RegionID.h"               // RegionID::GetOffsetXZ
 #include <strsafe.h>
 
@@ -105,8 +105,8 @@ CTriggeredActor::CTriggeredActor()
 }
 
 // CTriggeredActor::dtor. The step vector is walked with checked iterators (sub_641440 /
-// sub_641470), then emptied (sub_6412D0).
-// BUG(GS-2811): the trigger data still queued in m_queueData are not deleted.
+// sub_641470), then emptied (sub_6412D0). The trigger data still queued in m_queueData are
+// deleted as well (the binary only tidies the deque).
 CTriggeredActor::~CTriggeredActor()
 {
     for (std::vector<TriggeredActorStep*>::iterator it = m_vec4C.begin(); it != m_vec4C.end();
@@ -116,6 +116,10 @@ CTriggeredActor::~CTriggeredActor()
             delete *it;                                     // sub_640990
     }
     m_vec4C.erase(m_vec4C.begin(), m_vec4C.end());
+    for (std::deque<CTriggerDataPrototype*>::iterator itData = m_queueData.begin();
+         itData != m_queueData.end(); ++itData)
+        delete *itData;
+    m_queueData.clear();
     for (TriggeredActorCommand* pCommand = PopQueued(); pCommand; pCommand = PopQueued())
         delete pCommand;                                    // sub_63E5F0
 }
@@ -158,7 +162,7 @@ BOOL CTriggeredWaveSpawner::CheckRefObjCodeName(const std::string& strCodeName)
 {
     if (!strCodeName.size())
         return FALSE;
-    if (!GameReferenceData_FindObjByCodeName(GetSingleton_CGameReferenceData(), strCodeName))
+    if (!GetSingleton_CGameReferenceData()->FindObjByCodeName(strCodeName))
     {
         LogPrintf(0x2000000, "TriggeredActor(validate): Reference data not exists! %s",
                   strCodeName.c_str());
@@ -173,8 +177,7 @@ BOOL CTriggeredWaveSpawner::CheckRefObjCodeName(const std::string& strCodeName)
 CGObj* CTriggeredWaveSpawner::SpawnMonster(const DWORD* pdwWorldLayer, DWORD dwRefObjID,
                                            float fRadius, GOBJ_PLACE place)
 {
-    const RefObjCommon* pRef = reinterpret_cast<CReferenceData*>(
-        GetSingleton_CGameReferenceData())->FindRefObj((int)dwRefObjID);
+    const RefObjCommon* pRef = GetSingleton_CGameReferenceData()->FindRefObj((int)dwRefObjID);
     if (!pRef)
         return NULL;
     if (!RefTypeID_Is(pRef->GetTypeID(), 1, 1, 2, 1))
@@ -201,8 +204,7 @@ CGObj* CTriggeredWaveSpawner::SpawnMonster(const DWORD* pdwWorldLayer, DWORD dwR
 // sub_644020. The handler from operator new is used without a NULL check.
 int CTriggeredWaveSpawner::SpawnWave(CTriggerData* pData)
 {
-    const RefObjCommon* pRef = reinterpret_cast<CReferenceData*>(
-        GetSingleton_CGameReferenceData())->FindRefObj((int)pData->m_dwRefObjID);
+    const RefObjCommon* pRef = GetSingleton_CGameReferenceData()->FindRefObj((int)pData->m_dwRefObjID);
     if (!pRef)
     {
         BSAssertFail();
@@ -256,8 +258,7 @@ CGObjChar* CTriggeredPortalSpawner::CreatePortal(DWORD dwWorldLayer, WORD wRegio
     const BYTE* pRefObj;
     {
         std::string strCodeName("INS_QUEST_TELEPORT", 0x12);
-        pRefObj = GameReferenceData_FindObjByCodeName(GetSingleton_CGameReferenceData(),
-                                                      strCodeName);
+        pRefObj = GetSingleton_CGameReferenceData()->FindObjByCodeName(strCodeName);
     }
     if (!pRefObj)
         return NULL;
@@ -291,7 +292,7 @@ CGObjChar* CTriggeredPortalSpawner::CreatePortal(DWORD dwWorldLayer, WORD wRegio
     GOBJ_SPAWN_INFO info;
     GAME_POINT aPoint[5];
     for (int i = 0; i < 5; ++i)
-        GamePoint_InitTarget(&aPoint[i]);
+        aPoint[i].InitTarget();
     aPoint[0].dw00 = 2;
     aPoint[0].dw08 = dwTargetWorldLayer;
     aPoint[0].wRegionID = wTargetRegionID;
@@ -325,7 +326,7 @@ BOOL CTriggeredMsgSender::CTriggerData::Send()
         return FALSE;
     CGObjPC* pPC = CGame::FindPCByJID(m_dwJID);
     if (!pPC)
-        return FALSE;                                       // BUG(GS-2812)
+        return FALSE;                   // kept for the next try (the destructor releases it)
     pPC->SendMsgToPeer(pMsg);
     m_dwJID = 0;
     m_pMsg = NULL;
@@ -435,7 +436,8 @@ CTriggeredMsgSender::CTriggerData::CTriggerData(CTriggeredActor* pActor,
 CTriggeredMsgSender::CTriggerData::~CTriggerData()
 {
     m_dwJID = 0;
-    // BUG(GS-2932): a message still held is not released (leaked from the engine's pool).
+    if (m_pMsg)                                 // a message still held goes back to the pool
+        g_pBSNet->ReleaseMsg(m_pMsg);
     m_pMsg = NULL;
 }
 
@@ -539,14 +541,12 @@ BOOL CFlagWorldManager::Initialize()
     {
         std::string strSkill;
         strSkill.assign("SKILL_EVENT_FLAG_GET_01", 0x17);
-        m_pFlagSkill1 = GameReferenceData_FindSkillByCodeName(GetSingleton_CGameReferenceData(),
-                                                              strSkill);
+        m_pFlagSkill1 = GetSingleton_CGameReferenceData()->FindSkillByCodeName(strSkill);
     }
     {
         std::string strSkill;
         strSkill.assign("SKILL_EVENT_FLAG_GET_01", 0x17);
-        m_pFlagSkill2 = GameReferenceData_FindSkillByCodeName(GetSingleton_CGameReferenceData(),
-                                                              strSkill);
+        m_pFlagSkill2 = GetSingleton_CGameReferenceData()->FindSkillByCodeName(strSkill);
     }
     if (m_pFlagSkill1 && m_pFlagSkill2)
         return TRUE;
@@ -1169,19 +1169,18 @@ int CFlagWorldManager::OnFinished()
         if (!g_pGameWorldMgr)
             BSAssertFail();
         CGameWorld* pWorld = g_pGameWorldMgr->FindWorld(pMatch->m_wWorldID);
-        if (!pWorld)
-            continue;
-        CGameWorldLayer* pLayer = pWorld->GetLayer(pMatch->m_wLayerID);
+        CGameWorldLayer* pLayer = pWorld ? pWorld->GetLayer(pMatch->m_wLayerID) : NULL;
         if (!pLayer)
+        {
+            delete pMatch;                      // the world or layer is gone: no one to send out
             continue;
+        }
         GObjUserMap* pUsers = pLayer->GetUsers();
         for (GObjUserMap::iterator itObj = pUsers->begin(); itObj != pUsers->end(); ++itObj)
         {
             if (itObj->second)
                 itObj->second->LeaveWorldReq();
         }
-        // BUG(GS-3050): only a match whose world and layer exist is deleted; the clear below
-        // drops the others without deleting them.
         delete pMatch;
     }
     m_mapMatch.clear();
@@ -1192,7 +1191,7 @@ int CFlagWorldManager::OnFinished()
 // read.
 void CFlagWorldManager::SendRandomMatchWorld()
 {
-    const BYTE* pWorld = (const BYTE*)((CReferenceData*)(GetSingleton_CGameReferenceData()))->FindGameWorldByCodeName((std::string("INS_EVENT_RANDOMMATCH")));
+    const BYTE* pWorld = (const BYTE*)GetSingleton_CGameReferenceData()->FindGameWorldByCodeName((std::string("INS_EVENT_RANDOMMATCH")));
     if (!pWorld)
         BSAssertFail();
     CMsg* pMsg = g_pBSNet->AllocMsg(FALSE);
@@ -1373,18 +1372,16 @@ int CTriggeredActor::CTriggerDataPrototype::GetParamWord(const char* pszKey, WOR
 // The region of the reference data (sub_404CC0 on the region map; the reference data asserted).
 static BOOL TriggerData_IsKnownRegion(WORD wRegionID)
 {
-    return MapFindValue(GameReferenceData_GetRegionMap(GetSingleton_CGameReferenceData()),
+    return MapFindValue(GetSingleton_CGameReferenceData()->GetRegionMap(),
                         (DWORD)wRegionID) != NULL;
 }
 
-// The "Delay" of the message / portal data (the 64-bit value's low DWORD; kept when the
-// conversion fails, 0 without the parameter).
-static void TriggerData_LoadDelay(CTriggeredActor::CTriggerDataPrototype* pData, DWORD* pdwDelay)
+void CTriggeredActor::CTriggerDataPrototype::LoadDelay(DWORD* pdwDelay)
 {
-    if (pData->m_pStep->FindParam("Delay"))
+    if (m_pStep->FindParam("Delay"))
     {
         __int64 nValue = 0;
-        if (pData->GetParamInt64("Delay", &nValue) == 1)
+        if (GetParamInt64("Delay", &nValue) == 1)
             *pdwDelay = (DWORD)nValue;
     }
     else
@@ -1393,11 +1390,10 @@ static void TriggerData_LoadDelay(CTriggeredActor::CTriggerDataPrototype* pData,
     }
 }
 
-// The optional "Trigger" of a data (copied, looked up twice).
-static void TriggerData_LoadTrigger(CTriggeredActor::CTriggerDataPrototype* pData, std::string* pstrTrigger)
+void CTriggeredActor::CTriggerDataPrototype::LoadTrigger(std::string* pstrTrigger)
 {
-    if (pData->m_pStep->FindParam("Trigger"))
-        pstrTrigger->assign(*pData->m_pStep->FindParam("Trigger"), 0, std::string::npos);
+    if (m_pStep->FindParam("Trigger"))
+        pstrTrigger->assign(*m_pStep->FindParam("Trigger"), 0, std::string::npos);
 }
 
 // CTriggeredMsgSender::CTriggerData::vf01. Every failure after the base's Load is asserted. The
@@ -1407,7 +1403,7 @@ int CTriggeredMsgSender::CTriggerData::Load()
 {
     if (!CTriggerDataPrototype::Load())
         return 0;
-    TriggerData_LoadDelay(this, &m_dwDelay);
+    LoadDelay(&m_dwDelay);
     if (!m_pStep->FindParam("Target"))
     {
         BSAssertFail();
@@ -1450,7 +1446,7 @@ int CTriggeredMsgSender::CTriggerData::Load()
         }
     }
     m_pMsg = pMsg;
-    TriggerData_LoadTrigger(this, &m_strTrigger);
+    LoadTrigger(&m_strTrigger);
     return 1;
 }
 
@@ -1460,7 +1456,7 @@ int CTriggeredPortalSpawner::CTriggerData::Load()
 {
     if (!CTriggerDataPrototype::Load())
         return 0;
-    TriggerData_LoadDelay(this, &m_dwDelay);
+    LoadDelay(&m_dwDelay);
     if (!m_pStep->FindParam("CodeName"))
     {
         BSAssertFail();
@@ -1515,7 +1511,7 @@ int CTriggeredPortalSpawner::CTriggerData::Load()
         return 0;
     }
     GetParamFloat("DestPos_Z", &m_vTargetPos.z);
-    TriggerData_LoadTrigger(this, &m_strTrigger);
+    LoadTrigger(&m_strTrigger);
     CPublicInstance* pInstance = GetSingleton_CPublicInstanceWorldMgr()->Find(&m_pActor->m_dw90);
     if (!pInstance)
     {
@@ -1546,8 +1542,7 @@ int CTriggeredWaveSpawner::CTriggerData::Load()
         BSAssertFail();
         return 0;
     }
-    const BYTE* pRefObj = GameReferenceData_FindObjByCodeName(GetSingleton_CGameReferenceData(),
-                                                              *m_pStep->FindParam("CodeName"));
+    const BYTE* pRefObj = GetSingleton_CGameReferenceData()->FindObjByCodeName(*m_pStep->FindParam("CodeName"));
     if (!pRefObj)
     {
         LogPrintf(0x2000000, "CTriggerData(CTriggeredWaveSpawner): Reference data not exists! %s",
@@ -1586,7 +1581,7 @@ int CTriggeredWaveSpawner::CTriggerData::Load()
         return 0;
     }
     GetParamDword("Count", &m_dwCount);
-    TriggerData_LoadTrigger(this, &m_strTrigger);
+    LoadTrigger(&m_strTrigger);
     return 1;
 }
 
@@ -1703,8 +1698,7 @@ int CTriggeredWaveSpawner::AddWaveData(TriggeredActorStep* pStep)
         BSAssertFail();
         return 0;
     }
-    // BUG(GS-3390): the code name is not checked for NULL before CheckRefObjCodeName reads it.
-    if (!CheckRefObjCodeName(*pStep->FindParam("CodeName")) ||
+    if (!pStep->FindParam("CodeName") || !CheckRefObjCodeName(*pStep->FindParam("CodeName")) ||
         !pStep->FindParam("Pos_RegionID") || !pStep->FindParam("Pos_X") ||
         !pStep->FindParam("Pos_Y") || !pStep->FindParam("Pos_Z"))
         return 0;
@@ -1864,7 +1858,11 @@ int CFlagWorldManager::SpawnEventMonsters(const DWORD* pdwWorldLayer)
                 pMonster = SpawnMonsterAt(strCodeName.c_str(), &place,
                                           (const WORD*)pdwWorldLayer, 300.0f);
             }
-            // BUG(GS-3391): a failed spawn (NULL) is not checked.
+            if (!pMonster)
+            {
+                BSAssertFail();                         // a failed spawn is skipped
+                continue;
+            }
             CEventHandlers* pHandlers = pMonster->GetEventHandlers();
             if (!pHandlers)
             {
@@ -2044,8 +2042,7 @@ CFlagWorldManager::~CFlagWorldManager()
 CGObj* CFlagWorldManager::SpawnMonsterAt(const char* pszCodeName, GOBJ_PLACE* pPlace,
                                          const WORD* pwWorldKey, float fRadius)
 {
-    const BYTE* pRefObj = GameReferenceData_FindObjByCodeName(GetSingleton_CGameReferenceData(),
-                                                              std::string(pszCodeName));
+    const BYTE* pRefObj = GetSingleton_CGameReferenceData()->FindObjByCodeName(std::string(pszCodeName));
     if (!pRefObj)
     {
         BSAssertFail();
@@ -2157,7 +2154,7 @@ void FlagWorld_MoveToFlag(CGObj* pPC, CGObj* pFlag)
     move.z = (int)fDestZ;
     CCmdSource* pSource = static_cast<CGObjChar*>(pPC)->m_pCmdSource;
     CMsg* pMsg = pSource->AllocCmdMsg(0x7021);
-    MoveInfo_Write(&move, pMsg, FALSE);
+    move.Write(pMsg, FALSE);
     if (!static_cast<CGObjChar*>(pPC)->m_pCmdSource->PushCmd(pMsg))
     {
         pMsg->SkipRemaining();
@@ -2165,9 +2162,8 @@ void FlagWorld_MoveToFlag(CGObj* pPC, CGObj* pFlag)
     }
 }
 
-// Every player object of the layer of pPC gets 0x34B1 {0x0A, the game ID of pPC};
-// bReleaseAgain: the message is released once more after the send (sub_647880).
-void FlagWorld_NotifyLayer(CGObj* pPC, BOOL bReleaseAgain)
+// Every player object of the layer of pPC gets 0x34B1 {0x0A, the game ID of pPC}.
+void FlagWorld_NotifyLayer(CGObj* pPC)
 {
     GObjUserMap* pUsers = pPC->m_WorldContext.m_pLayer->GetUsers();
     for (GObjUserMap::iterator it = pUsers->begin(); it != pUsers->end(); ++it)
@@ -2181,8 +2177,6 @@ void FlagWorld_NotifyLayer(CGObj* pPC, BOOL bReleaseAgain)
         pMsg->WriteBytes(&byKind, 1);
         pMsg->WriteBytes(&dwGameID, 4);
         pUser->SendMsgToPeer(pMsg);
-        if (bReleaseAgain)
-            g_pBSNet->ReleaseMsg(pMsg);     // BUG(GS-2710): SendMsgToPeer released it already.
     }
 }
 
@@ -2273,8 +2267,8 @@ void CFlagWorldManager::OnGateSelected(CGObj* pObj)
     }
     else
     {
-        // BUG(GS-2693): the match is read below anyway.
         BSAssertFail();
+        return;
     }
     DWORD dwGate = 0;
     int nIndex = 0;
@@ -2471,7 +2465,7 @@ void CFlagWorldManager::SetFlagHolder(const DWORD* pdwWorldLayer, DWORD dwJID)
         BSAssertFail();
         return;
     }
-    if (!((CGObjChar*)pPC)->m_SkillBlock.UseSkill(reinterpret_cast<const CSkillData*>(pSkill),
+    if (!((CGObjChar*)pPC)->m_SkillBlock.UseSkill(pSkill,
                                                   0, 0))
     {
         LogPrintf(0x2000001, "EngageBuffSkill Failed( %s). TeamNo : %d",
@@ -2593,10 +2587,8 @@ void CFlagWorldManager::TakeFlag(CGObj* pFlag, CGObj* pObj)
             return;
         break;
     default:
-        // BUG(GS-2711): no team object is the flag; m_aState[3] (m_dwC4 and past the match)
-        // is used below.
         BSAssertFail();
-        break;
+        return;
     }
     FlagWorldTeamState* pState = &pMatch->m_aState[nTeam];
     if (pState->m_dw00 != 0)
@@ -2616,7 +2608,7 @@ void CFlagWorldManager::TakeFlag(CGObj* pFlag, CGObj* pObj)
         FlagWorld_MoveToFlag(pObj, pFlag);
         return;
     }
-    FlagWorld_NotifyLayer(pObj, FALSE);
+    FlagWorld_NotifyLayer(pObj);
     pState->m_dw0C = GetTickCount() + 5000;
     pState->m_dw04 = 1;
     pState->m_dw08 = pObj->GetJID();
@@ -2664,9 +2656,8 @@ void CFlagWorldManager::ReturnFlag(CGObj* pFlag, CGObj* pObj)
             return;
         break;
     default:
-        // BUG(GS-2711): as in TakeFlag, m_aState[3] is used below.
         BSAssertFail();
-        break;
+        return;
     }
     FlagWorldTeamState* pState = &pMatch->m_aState[nTeam];
     if (pState->m_dw00 != 1)
@@ -2686,7 +2677,7 @@ void CFlagWorldManager::ReturnFlag(CGObj* pFlag, CGObj* pObj)
         FlagWorld_MoveToFlag(pObj, pFlag);
         return;
     }
-    FlagWorld_NotifyLayer(pObj, TRUE);
+    FlagWorld_NotifyLayer(pObj);
     pState->m_dw0C = GetTickCount() + 5000;
     pState->m_dw04 = 0;
     pState->m_dw08 = 0;

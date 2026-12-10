@@ -28,8 +28,9 @@ bool ClientVersion_IsBelowRequired(CERT_MODULE* pModule, DWORD dwVersion)
     return dwVersion < it->second;
 }
 
-// BUG(GW-005): the check meant for double-byte characters tests the byte after the quote, so a
-// quote followed by a byte >= 0x80 stays.
+// Every quote becomes a space; the lead byte of a double-byte character is stepped over by
+// CharNextA (the original tested the byte after the quote, so a quote followed by a byte
+// >= 0x80 stayed).
 void String_ReplaceQuotesWithSpace(std::string* pstr)
 {
     char* p = (char*)pstr->c_str();
@@ -37,7 +38,7 @@ void String_ReplaceQuotesWithSpace(std::string* pstr)
         return;
     do
     {
-        if (!(*(WORD*)p & 0x8000) && (*p == '\'' || *p == '"'))
+        if (*p == '\'' || *p == '"')
             *p = ' ';
         p = CharNextA(p);
     } while (*p);
@@ -73,7 +74,7 @@ static void FailLogin(CERTIFY_PARAM* pParam, BYTE byCode)
     g_pBSNet->SendMsg(pParam->dwSessionID, pReply);
     g_pBSNet->ReleaseMsg(pReply);
     g_pBSNet->DisconnectSession(pParam->dwSessionID, 1);
-    CertParam_Release(&pParam);
+    pParam->Release();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -320,7 +321,7 @@ void CGatewayMainProcess::OnMsg_6101(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
         BYTE byMore = 1;
         pReply->WriteBytes(&byMore, 1);
         pReply->WriteBytes(&pFarm->byID, 1);
-        *pReply << (const char*)pFarm->ab2;
+        *pReply << pFarm->szName;
     }
     BYTE byEnd = 0;
     pReply->WriteBytes(&byEnd, 1);
@@ -346,7 +347,6 @@ void CGatewayMainProcess::OnMsg_6104(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
     pReply->SendTo(pMsg->m_dwSessionID, FALSE);
 }
 
-// BUG(GW-001): an unknown shard ID writes through the NULL of the failed lookup.
 void CGatewayMainProcess::OnMsg_6105(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
 {
     BYTE byCount;
@@ -358,8 +358,9 @@ void CGatewayMainProcess::OnMsg_6105(CMsg* pMsg, DWORD, DWORD, CMassiveMsg*)
         *pMsg >> wShardID;
         *pMsg >> wUsers;
         std::map<WORD, CERT_SHARD*>::iterator it = g_mapCertShard.find(wShardID);
-        CERT_SHARD* pShard = it == g_mapCertShard.end() ? NULL : it->second;
-        pShard->w557 = wUsers;
+        if (it == g_mapCertShard.end())     // a shard that is not certified
+            continue;
+        it->second->w557 = wUsers;
     }
 }
 
@@ -444,7 +445,7 @@ void CGatewayMainProcess::OnMsg_A200(CMsg* pMsg, DWORD, DWORD dwContext, CMassiv
     g_pBSNet->SendMsg(pParam->dwSessionID, pReply);
     g_pBSNet->ReleaseMsg(pReply);
     g_pBSNet->DisconnectSession(pParam->dwSessionID, 1);
-    CertParam_Release(&pParam);
+    pParam->Release();
 }
 
 // {string ID, BYTE kind, BYTE close, DWORD failures, DWORD maximum}: kind 0 wrong password
@@ -478,7 +479,7 @@ void CGatewayMainProcess::OnMsg_A111(CMsg* pMsg, DWORD, DWORD dwContext, CMassiv
         if (byClose == 1)
         {
             g_pBSNet->DisconnectSession(pParam->dwSessionID, 1);
-            CertParam_Release(&pParam);
+            pParam->Release();
         }
     }
     else if (byKind == 1)
@@ -494,7 +495,7 @@ void CGatewayMainProcess::OnMsg_A111(CMsg* pMsg, DWORD, DWORD dwContext, CMassiv
         if (byClose == 1)
         {
             g_pBSNet->DisconnectSession(pParam->dwSessionID, 1);
-            CertParam_Release(&pParam);
+            pParam->Release();
         }
         else
         {
@@ -541,7 +542,7 @@ void CGatewayMainProcess::OnMsg_A112(CMsg* pMsg, DWORD, DWORD dwContext, CMassiv
               ": %d, User Info (%d, %s)",
               pParam->pAgentBody->wID, pParam->dw0, pParam->strID.c_str());
     g_pBSNet->DisconnectSession(pParam->dwSessionID, 1);
-    CertParam_Release(&pParam);
+    pParam->Release();
 }
 
 // ---------------------------------------------------------------------------------------------

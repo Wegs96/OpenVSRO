@@ -6,7 +6,7 @@
 #include <string>
 
 #include "BSLib/BSDebug.h"
-#include "SR_GameServer/GameExtern.h"           // GameReferenceData_FindObjByCodeName
+#include "SR_GameServer/GameExtern.h"           // CReferenceData::FindObjByCodeName
 #include "SR_GameServer/GameServerExtern.h"     // g_pGameReferenceData
 #include "SR_GameServer/GObj.h"
 #include "SR_GameServer/QuestGameServer.h"
@@ -209,17 +209,16 @@ int CQNO_EU_EASTEU_11_1::OnEvent01(IGObj* pNPC, int /*nEvent*/, int nKind, IGObj
         sBasicQuestData* pPayData = QuestScript::GetQuestData<sBasicQuestData>(pPlayer, m_dwID);
         if (!pPayData)
         {
-            // BUG(GS-2464): the code name is formatted with %d (as GS-2463).
             g_pEventGameServer->Log(0x2000000,
-                                    "fail pay quest. because don`t have QuestData : %d[%d] - >%s",
+                                    "fail pay quest. because don`t have QuestData : %s[%d] - >%s",
                                     m_strCodeName.c_str(), m_dwID, pPlayer->GetCharName());
             break;
         }
         if (!pPlayer->SearchHaveCatchMob(m_pCatchMonster->m_dwRefObjID))
         {
-            // BUG(GS-2464): the code name is formatted with %d (as GS-2463). The menu stays.
+            // The menu stays.
             g_pEventGameServer->Log(0x2000000,
-                                    "fail pay quest. because don`t have Catch Mob : %d[%d] - >%s",
+                                    "fail pay quest. because don`t have Catch Mob : %s[%d] - >%s",
                                     m_strCodeName.c_str(), m_dwID, pPlayer->GetCharName());
             return 0;
         }
@@ -288,7 +287,7 @@ int CQNO_EU_EASTEU_11_1::CheckRaise(DWORD dwPlayer, DWORD dwItem)
     std::string strMob(s_pszEast11Mob);
     if (!g_pGameReferenceData)
         BSAssertFail();
-    const BYTE* pRefMob = GameReferenceData_FindObjByCodeName(g_pGameReferenceData, strMob);
+    const BYTE* pRefMob = g_pGameReferenceData->FindObjByCodeName(strMob);
     if (!pRefMob)
     {
         BSAssertFail();

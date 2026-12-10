@@ -8,7 +8,7 @@
 #include "BSNet/Msg.h"
 #include "ServerCommon/ReferenceData.h"         // RefTacticsRow
 #include "SR_GameServer/AITactics.h"
-#include "SR_GameServer/GameAI.h"                  // AI_GetDistance
+#include "SR_GameServer/GameAI.h"                  // CGObj::GetPlaceDistance
 #include "EngineCommon/EngineMath.h"                // RegionID::GetOffsetChecked, Vector3::Normalize
 #include "SR_GameServer/GameServerExtern.h"        // CGame::FindObjectByID
 #include "SR_GameServer/GameWorldExtern.h"         // CGObj::GetPlace
@@ -16,6 +16,7 @@
 #include "SR_GameServer/GObjChar.h"
 #include "SR_GameServer/GObjCOS.h"
 #include "SR_GameServer/Game.h"
+#include "SR_GameServer/GObjPC.h"                 // CGObjPC::m_COSManager
 
 // The AI states (0x53DB90 .. 0x53E980 constructors, 0x559C00 .. 0x55B090 slots).
 
@@ -93,7 +94,7 @@ int CAIState_IDLE::OnAIEvent37(DWORD dwParam1, DWORD dwParam2)
     if (m_pTactics->m_pOwner->IsAttackableCOS())
     {
         CGObjChar* pPC = static_cast<CGObjCOS*>(m_pTactics->m_pOwner)->m_pOwner;
-        if (pPC && GObjPC_GetRide(pPC))
+        if (pPC && static_cast<CGObjPC*>(pPC)->m_COSManager.GetRide())
             nLimit = 101;
     }
     if (m_pTactics->m_pOwner->IsSiegeObjectType4())

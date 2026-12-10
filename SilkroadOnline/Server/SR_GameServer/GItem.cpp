@@ -78,7 +78,7 @@ static inline int Util_StrCompareLocale(const char* pszA, const char* pszB)
 
 static inline RefMagicOptTables& GameRef_GetMagicOpt()
 {
-    return reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData())->m_MagicOpt;
+    return GetSingleton_CGameReferenceData()->m_MagicOpt;
 }
 
 // The MagParamNum of the record; above 12 it is logged and asserted (and used).
@@ -274,7 +274,7 @@ void MagText_Build(CInstanceItem* pRecord, BOOL bGetText, char* pszBuffer, size_
         pszBuffer[0] = 0;
         DWORD dwValue = (DWORD)(nParam >> 32);
         DWORD dwMLevel = 0;
-        mfunc_desc* pDesc = reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData())
+        mfunc_desc* pDesc = GetSingleton_CGameReferenceData()
                                 ->m_MagicOpt.FindMagicOption((WORD)nParam, &dwMLevel);
         if (!pDesc)
             continue;
@@ -576,8 +576,8 @@ void CGItem::GetText(BYTE byKind, std::string* pstrText)
             strDetail.append(szText, strlen(szText));
             for (int i = 2; i < byNum; ++i)
             {
-                // BUG(GS-412): "%i64d" is %i followed by "64d"; the high DWORD is not printed.
-                StringCchPrintfA(szText, 0x800, ",%i64d", GetRecord()->MagParam[i]);
+                // ",%I64d" (the binary's "%i64d" is %i followed by "64d", without the high DWORD).
+                StringCchPrintfA(szText, 0x800, ",%I64d", GetRecord()->MagParam[i]);
                 strDetail.append(szText, strlen(szText));
             }
         }
@@ -604,9 +604,6 @@ void CGItem::UsePotion(CMsg* pMsg, WORD* pwResult, DWORD dwArg3)
 {
     BSAssertFail();
 }
-
-// vf309: the original leaves what the assert returns in eax; no caller reads it
-// (CGItemExpendable::vf309 returns nothing).
 
 void CGItem::UseMiscItem(CMsg* pMsg, WORD* pwResult, int* pnUsed, DWORD dwArg4)
 {
@@ -780,7 +777,7 @@ void CGItem::SetOwner(CGObj* pOwner)
 // magic parameters of an equipment (by the reference object of its RefItemID).
 void CGItem::AppendText(std::string* pstrText)
 {
-    const RefObjCommonRow* pRef = (const RefObjCommonRow*)(const BYTE*)((CReferenceData*)((GetSingleton_CGameReferenceData())))->FindRefObj(GetRecord()->RefItemID);
+    const RefObjCommonRow* pRef = (const RefObjCommonRow*)(const BYTE*)GetSingleton_CGameReferenceData()->FindRefObj(GetRecord()->RefItemID);
     if (!pRef)
         return;
     WORD wTypeID = pRef->TypeID;
@@ -990,9 +987,8 @@ RefMagicOptLevel* CGItem::FindMagicOptLevel3(const std::string& strName)
     if (!pLevel)
     {
         BSAssertFail();
-        // BUG(GS-411): the level goes to the %s and the name to the %d of the format.
-        LogPrintf(0x2000001, "Can't find [%s] Level [%d]  Item Magic Option!", (const char*)3,
-                  strName.c_str());
+        LogPrintf(0x2000001, "Can't find [%s] Level [%d]  Item Magic Option!", strName.c_str(),
+                  3);
         return NULL;
     }
     return pLevel;
@@ -1110,8 +1106,8 @@ void CGItem::UseRepairCount()
     CGObj* pOwner = m_pOwner;
     if (pOwner)
     {
-        CPCInventory* pInventory = ((CGObjPC*)pOwner)->GetInventory();
-        BYTE bySlot = ((CGStorage*)pInventory)->FindItemSlotFrom(this, 0);
+        CGStorage* pInventory = ((CGObjPC*)pOwner)->GetInventory();
+        BYTE bySlot = pInventory->FindItemSlotFrom(this, 0);
         if (bySlot == 0xFF)
             BSAssertFail();
         static_cast<CGObjPC*>(pOwner)->SendItemChange(pInventory, bySlot, 0x20, 0, 0);

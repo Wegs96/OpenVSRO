@@ -29,10 +29,6 @@ namespace
 // The statement buffers of the fills and DoWork functions (0xC00 characters).
 enum { OPEN_MARKET_SQL_SIZE = 0xC00 };
 
-// The source file name the original passes to one log (see DoWorkReceipt).
-const char* const OPEN_MARKET_SOURCE_FILE =
-    "D:\\WORK2005\\Source\\SilkroadOnline\\Server\\SR_GameServer\\AsyncQuery_OpenMarket.cpp";
-
 // The parameters of a DoWork statement (sub_44C350 / sub_44C710): nCount int outputs with
 // nValue (the first is the return value of the procedure).
 void OpenMarket_PushParams(DBParamList* pParams, int nCount, int nValue)
@@ -137,7 +133,7 @@ BOOL OpenMarket_SelectGoodsItems(openmarket_goods* pGoods, const OPEN_MARKET_ITE
         else
         {
             CInstanceItem* pItem = (CInstanceItem*)*pGoods->m_listItem.begin();
-            const BYTE* pRefObj = (const BYTE*)((CReferenceData*)((GetSingleton_CGameReferenceData())))->FindRefObj(pItem->RefItemID);
+            const BYTE* pRefObj = (const BYTE*)GetSingleton_CGameReferenceData()->FindRefObj(pItem->RefItemID);
             if (!pRefObj)
                 bFailed = TRUE;
             else if (!RefTypeID_Is(*(const WORD*)(pRefObj + 0x80), 0, 3, 2, 1) || !pItem->Data)
@@ -421,7 +417,7 @@ BOOL AQ_OpenMarket::FillSearch(GoodsList* pGoods, DWORD dwArg)
         {
             m_listQuery.push_back(std::string(szQuery));
             // A copy of the pointer: the entry of the caller's list keeps it.
-            OpenMarketGoods_Release(&p);
+            openmarket_goods::Delete(&p);
             return TRUE;
         }
     }
@@ -429,7 +425,7 @@ BOOL AQ_OpenMarket::FillSearch(GoodsList* pGoods, DWORD dwArg)
     for (GoodsList::iterator it = pGoods->begin(); it != pGoods->end(); ++it)
     {
         if (*it)
-            OpenMarketGoods_Release(&*it);
+            openmarket_goods::Delete(&*it);
     }
     return FALSE;
 }
@@ -506,9 +502,9 @@ bool AQ_OpenMarket::DoWorkReceipt()
         InterlockedIncrement(&g_lQueryCount);
         DBParamList params;
         OpenMarket_PushParams(&params, 1, -1);
-        // BUG(GS-231): the database error log gets the source file name as its line number.
-        if (!OpenMarket_Exec(*it, &params, "AQ_OpenMarket::DoWorkReceipt",
-                             (int)(INT_PTR)OPEN_MARKET_SOURCE_FILE, 571, NULL))
+        // The database error log gets a line number (the binary passes the source file name;
+        // 563 as the other DoWork functions, eight lines above the procedure check).
+        if (!OpenMarket_Exec(*it, &params, "AQ_OpenMarket::DoWorkReceipt", 563, 571, NULL))
             return false;
         GetSingleton_CLogBuilder()->LogOpenMarketGoods(0xA7, pPC, *itGoods);
     }

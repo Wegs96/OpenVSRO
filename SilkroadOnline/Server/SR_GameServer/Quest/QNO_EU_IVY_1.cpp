@@ -8,7 +8,7 @@
 #include "BSLib/BSDebug.h"
 #include "ServerCommon/ReferenceData.h"            // CReferenceData::m_mapRegion, RefRegionRow
 #include "SR_GameServer/EventHandlers.h"           // CEventHandlers::AddBeforeHandler
-#include "SR_GameServer/GameExtern.h"              // GameReferenceData_FindObjByCodeName
+#include "SR_GameServer/GameExtern.h"              // CReferenceData::FindObjByCodeName
 #include "SR_GameServer/GameServerExtern.h"        // GetSingleton_CGameReferenceData
 #include "SR_GameServer/GObj.h"
 #include "SR_GameServer/MapFind.h"                 // MapFindValue
@@ -128,7 +128,7 @@ int CQNO_EU_IVY_1::OnEvent14(IGObj* pPlayer, int /*nEvent*/, int /*nKind*/, IGOb
         operator delete(pPos);
         return 0;
     }
-    CReferenceData* pRefData = reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData());
+    CReferenceData* pRefData = GetSingleton_CGameReferenceData();
     RefRegionRow* pRegion = MapFindValue(pRefData->m_mapRegion, (DWORD)pPos->wRegionID);
     if (!pRegion)
     {
@@ -149,8 +149,7 @@ int CQNO_EU_IVY_1::OnEvent14(IGObj* pPlayer, int /*nEvent*/, int /*nKind*/, IGOb
         float fAngle = (float)(fUnit * 6.283185482025146 + 0.0);
         fUnit = (float)((double)rand() / 32767.0);
         float fRadius = (float)(fUnit * 20.0 + 0.0);
-        const BYTE* pRefMob = GameReferenceData_FindObjByCodeName(GetSingleton_CGameReferenceData(),
-                                                                  std::string(s_pszIvy1Punisher));
+        const BYTE* pRefMob = GetSingleton_CGameReferenceData()->FindObjByCodeName(std::string(s_pszIvy1Punisher));
         if (!pRefMob)
         {
             operator delete(pPos);
@@ -300,17 +299,16 @@ int CQNO_EU_IVY_1::OnEvent01(IGObj* pNPC, int /*nEvent*/, int nKind, IGObj* pPla
         sBasicQuestData* pPayData = QuestScript::GetQuestData<sBasicQuestData>(pPlayer, m_dwID);
         if (!pPayData)
         {
-            // BUG(GS-2464): the code name is formatted with %d (as GS-2463).
             g_pEventGameServer->Log(0x2000000,
-                                    "fail pay quest. because don`t have QuestData : %d[%d] - >%s",
+                                    "fail pay quest. because don`t have QuestData : %s[%d] - >%s",
                                     m_strCodeName.c_str(), m_dwID, pPlayer->GetCharName());
             break;
         }
         if (!QuestScript::InquireItem(pPlayer, s_pszIvy1Item, 2, (DWORD)-1))
         {
-            // BUG(GS-2464): the code name is formatted with %d (as GS-2463). The menu stays.
+            // The menu stays.
             g_pEventGameServer->Log(0x2000000,
-                                    "fail pay quest. because don`t have Catch Mob : %d[%d] - >%s",
+                                    "fail pay quest. because don`t have Catch Mob : %s[%d] - >%s",
                                     m_strCodeName.c_str(), m_dwID, pPlayer->GetCharName());
             return 0;
         }

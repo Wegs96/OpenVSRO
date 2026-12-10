@@ -50,16 +50,16 @@ void SiegeFortressObject::Free(SiegeFortressObject*& pObject)
 // The stream part of CGObjNPC::WriteToStream (0x4C3CB0) after slot 293, inlined in slot 294 of
 // both siege classes: the stream flags, the name (bit 0) and the available interactions (bit 1).
 
-void GObjSiege_WriteNPCPart(CGObjNPC* pNPC, CByteStream* pStream)
+void CGObjNPC::WriteSiegeNPCPart(CByteStream* pStream)
 {
-    pStream->Write<BYTE>(pNPC->m_byNPCFlags);
-    if (pNPC->m_byNPCFlags & 1)
-        pStream->WriteString(pNPC->m_strName.c_str());
-    if (pNPC->m_byNPCFlags & 2)
+    pStream->Write<BYTE>(m_byNPCFlags);
+    if (m_byNPCFlags & 1)
+        pStream->WriteString(m_strName.c_str());
+    if (m_byNPCFlags & 2)
     {
-        pStream->Write<BYTE>((BYTE)pNPC->m_setInteraction.size());
-        for (std::set<BYTE>::iterator it = pNPC->m_setInteraction.begin();
-             it != pNPC->m_setInteraction.end(); ++it)
+        pStream->Write<BYTE>((BYTE)m_setInteraction.size());
+        for (std::set<BYTE>::iterator it = m_setInteraction.begin();
+             it != m_setInteraction.end(); ++it)
         {
             pStream->Write<BYTE>(*it);
         }
@@ -141,16 +141,17 @@ void CGObjSiegeObject::WriteToStream(CByteStream* pStream, int nMode)
         BSAssertFail();
     m_pRecord->Write(pStream, nMode);
     WriteStateToStream(pStream, nMode);
-    GObjSiege_WriteNPCPart(this, pStream);
+    WriteSiegeNPCPart(pStream);
 
     pStream->Write<DWORD>(GetOwnerGuildID());
     CGuildManager* pGuildMgr = GetSingleton_CGuildManager();
     CGuild* pGuild = pGuildMgr->FindGuild(GetOwnerGuildID());
-    // BUG(GS-610): an unknown owner guild is only asserted; its name is read from NULL.
+    // An unknown owner guild is asserted and written with an empty name.
     if (!pGuild)
         BSAssertFail();
     std::string strGuildName;
-    pGuild->GetName(strGuildName);
+    if (pGuild)
+        pGuild->GetName(strGuildName);
     pStream->WriteString(strGuildName.c_str());
 }
 
@@ -174,7 +175,7 @@ BYTE CGObjSiegeObject::SendVitalChange()
 // sub_4CEFE0
 void CGObjSiegeObject::LoadRefParams(DWORD dwArg1)
 {
-    GObjSiege_LoadRefParams(this, dwArg1);
+    LoadSiegeRefParams(dwArg1);
 }
 
 // CGObjSiegeObject::vf400 (0x4CCCA0)

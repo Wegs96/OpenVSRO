@@ -211,14 +211,10 @@ inline CGObjFactory* GetSingleton_CGObjFactory()
 }
 
 // sub_644CB0: CFlagWorldManager::Initialize (FlagWorld.h).
-// ReturnConst_1_3 (a folded "return TRUE"; the calls 0x4130A4 / 0x41350F): the overlapped message
-// manager and the battle arena are created by these empty initializers (LINKGAP pass 3: bodies).
+// ReturnConst_1_3 (a folded "return TRUE"; the call 0x4130A4): the overlapped message manager is
+// created by this empty initializer (LINKGAP pass 3: bodies). The battle arena's (call 0x41350F)
+// is CBattleArenaManager::Initialize.
 inline BOOL OverlappedMsgManager_Create()
-{
-    return TRUE;
-}
-
-inline BOOL BattleArenaManager_Initialize(CBattleArenaManager* /*pMgr*/)
 {
     return TRUE;
 }
@@ -247,21 +243,12 @@ BOOL GameAI_Initialize();
 // sub_5B9840 / sub_5B9810: CAssociationReputationMgr::BroadcastState / RequestState
 // (AssociationReputationMgr.h).
 
-// sub_565C10 (__stdcall).
-void __stdcall DisplayWindowGame_Update(CDisplayWindow* pWindow);
-
 // GameServer_ClearGlobalMap: g_mapParamDef.clear() (STL_tree_EraseSubtree_Proactor_wrap_2
 // 0x4B40A0, rizin: the map 0xCD3110; LINKGAP pass 3).
 // GameSchedule_TickAllJobs: g_GameScheduleExecutor.TickAllJobs() (0x9759D0, the GS instance
 // with the object 0xD161F4 built in; LINKGAP pass 3).
 
 // sub_93B220 is the server body list of the framework (g_pServerBodyList).
-
-// --- the town guard (InitializeGame) --- provided by GS19 / GS125
-// sub_426760 (name in eax, reference data in esi; GameRefData.cpp): the reference object of the
-// code name (+0x08 ID, +0x19C HP, +0x1A0 MP), NULL without one.
-const BYTE* GameReferenceData_FindObjByCodeName(CGameReferenceData* pRef,
-                                                const std::string& strCodeName);
 
 // The character data the guard is created with: CharData (CharData.h). CDBConnPool_GetConnAt
 // (0x4077F0, pool in ecx, index in esi) gives the table of the slot (7: _CHARCOS, CInstanceCOS);
@@ -274,7 +261,7 @@ class CDBRecord;
 
 // DBTable_CreateBoundHelper: CDBTable::CreateRecord (0x9721E0 = SR_ShardManager 0x6B25F0; LINKGAP pass 3).
 
-// ShardInfo_IsBattleArenaEnabled (sub_426410): GameConfig.h.
+// sShardInfo::IsBattleArenaEnabled (sub_426410): ServerCommon/ShardInfo.h.
 // sub_66F200 (middleman in esi): CServerEvent_Middleman::Initialize (ServerEvent.h).
 // sub_94EAB0 (a monitor value of the server window) is MonitorGraph_AddCounterLocked and the
 // record MONITOR_COUNTER (ServerFramework\MonitorGraph.h); the callbacks are in Game.cpp.
@@ -290,14 +277,12 @@ struct GAME_TICK_STAT
     DWORD   dwAverage;      // +10
     DWORD   dwPeriod;       // +14 passes per average (100, initialised data)
     DWORD   dwAverageCopy;  // +18
+    void End();  // 0x41D3C0
 };
 
 C_ASSERT(sizeof(GAME_TICK_STAT) == 0x1C);
 
 extern GAME_TICK_STAT g_SlowPassStat;            // 0xC669AC
-
-// GetTickCount_wrap_2 (0x41D3C0, Game.cpp)
-void GameTickStat_End(GAME_TICK_STAT* pStat);
 
 // ---------------------------------------------------------------------------------------------
 // The handlers CGame::OnUnhandledMsg (sub_414260) passes packets to. The register a handler
@@ -367,16 +352,6 @@ void GameMsg_BCDC_AssociationReputation(CMsg* pMsg);            // 0xBCDC
 void GameMsg_BCE6_TempleTeleport(CMsg* pMsg);                   // 0xBCE6
 
 void GameMsg_BD1B_InstanceEnterCheckAck(CMsg* pMsg);            // 0xBD1B
-
-// The 0x3167 packet: the stock package item of a shop group (sub_865D50,
-// ShopStock_ReduceQuantity of GObjPC.h, gets the BYTE).
-// sub_5F8620: the packet to every player of the game worlds.
-// CGameWorldMgr::Broadcast: GameWorldMgr.h.
-// RefData_HashFindAt108: the reference object of the ID (std::string code name at +0x10).
-// RefData_HashFindAt108 is CReferenceData::FindRefObj (the game reference data starts with
-// CReferenceData); the engine calls it directly. This forwarder (Game.cpp) stays for the quest
-// scripts (Quest\).
-const BYTE* GameReferenceData_FindObj(CGameReferenceData* pRef, DWORD dwRefObjID);
 
 // sub_435DB0 (the block +0x1FC0 of the player, the name by value): 2 = the sender is blocked.
 // GObjPC_CheckMessenger: WMGR::CWhisperManager::Find (sub_435DB0; LINKGAP pass 3).

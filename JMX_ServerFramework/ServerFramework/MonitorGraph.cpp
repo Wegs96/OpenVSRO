@@ -7,6 +7,7 @@
 #include "BSLib/thread/SynchObject.h"
 #include "BSNet/IBSNet.h"
 #include "Common/Framework/MassiveMsg.h"
+#include "ServerFramework/ServerMoniterView.h"
 #ifdef JMX_FRAMEWORK_2011
 #include <stdlib.h>
 #include "ServerFramework/ServerConfig.h"
@@ -82,13 +83,14 @@ void MonitorGraph_StartUpdateThread()
 
 void MonitorGraph_StopUpdateThreadAndFreeCounters()
 {
-    // BUG(FWUTIL-005): the thread handle is never closed and the event handle is kept after
-    // CloseHandle.
     if (s_hStopEvent)
     {
         SetEvent(s_hStopEvent);
         WaitForSingleObject(s_hUpdateThread, INFINITE);
         CloseHandle(s_hStopEvent);
+        CloseHandle(s_hUpdateThread);
+        s_hStopEvent = NULL;
+        s_hUpdateThread = NULL;
     }
     for (CounterMap::iterator it = s_mapCounter.begin(); it != s_mapCounter.end(); ++it)
         delete it->second;
@@ -120,7 +122,7 @@ void MonitorGraph_AddCounterLocked(DWORD dwID, const char* pszName, MONITOR_COUN
     if (s_mapCounter.find(dwID) == s_mapCounter.end())
     {
         s_mapCounter.insert(CounterMap::value_type(dwID, pCounter));
-        MonitorView_AddGraph(g_pMonitorGraphView, dwID, pszName, pCounter);
+        g_pMonitorGraphView->AddGraph(dwID, pszName, pCounter);
     }
     else
     {
@@ -137,7 +139,7 @@ void MonitorGraph_RemoveCounterLocked(DWORD dwID)
     if (it != s_mapCounter.end())
     {
         s_mapCounter.erase(it);
-        MonitorView_RemoveGraph(g_pMonitorGraphView, dwID);
+        g_pMonitorGraphView->RemoveGraph(dwID);
     }
 }
 
@@ -148,8 +150,7 @@ void MonitorGraph_RegisterNetEngineCounter(DWORD dwID)
         return;
 
     MONITOR_COUNTER* pCounter = new MONITOR_COUNTER;
-    // BUG(FWUTIL-004): dwMaxSamples 0, the graph drops every sample right away.
-    pCounter->dwMaxSamples = 0;
+    pCounter->dwMaxSamples = 100;      // as MonitorGraph_AddCounterLocked
     pCounter->dw4 = 0;
     pCounter->fValue = 0;
     pCounter->dwSampleCount = 0;
@@ -174,7 +175,7 @@ void MonitorGraph_RegisterNetEngineCounter(DWORD dwID)
     }
     // an ID registered twice keeps the first counter; the second one is still shown
     s_mapCounter.insert(CounterMap::value_type(dwID, pCounter));
-    MonitorView_AddGraph(g_pMonitorGraphView, dwID, pszName, pCounter);
+    g_pMonitorGraphView->AddGraph(dwID, pszName, pCounter);
 }
 
 bool __cdecl MonitorGraph_ReadNetEngineCounter(MONITOR_COUNTER* pCounter)

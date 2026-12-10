@@ -80,6 +80,18 @@ struct STORAGE_UPDATE
     DWORD               m_dw114;        // +114
     DWORD               m_dw118;        // +118
     std::string         m_str11C;       // +11C
+    WORD Post();
+    const RefPrice& GetPrice() const;
+    // sub_4D8BF0 (__thiscall on the message; CGObjPC::vf386, CGObjCOS_Pet::vf386): the storage
+    // operation request: the operation byte, the fields of the operation (a table of the 44 cases),
+    // then the gold amount clamped (0x0A / 0x18: 100000000, else 1000000000) into the price block.
+    void Read(CMsg* pMsg);
+    // sub_4F76E0 (message in eax; update, mode pushed; CGObjPC::vf386, sub_4DF6B0, sub_4E6980,
+    // sub_4E9480, sub_4EC340): the operation byte, the gold amount clamped into the price block
+    // (0x0A / 0x18: 100000000, else 1000000000), then the fields of the operation. nMode 1 writes
+    // the answer form of some operations (the moved stacks, the slot lists), any other value the
+    // request form. An unknown operation is asserted.
+    void Write(CMsg* pMsg, int nMode);
 };
 
 C_ASSERT(FIELD_OFFSET(STORAGE_UPDATE, m_vecSub) == 0x18);
@@ -163,11 +175,9 @@ BOOL GameDBJob_Post(AQ_Base* pJob, int nOne);
 // Defined by GS34 / GS41 (CGObjPC), GS20 (CGObjFactory) and the inventory part
 
 // The inventory of a player (+0x1C10).
-class CPCInventory;
-
 // sub_4B8260 (CGStorage::FindFirstEmptySlot) / sub_4B81E0 (CGStorage::RemoveItem with an
 // update): CGStorage::FindFirstEmptySlot / CGStorage::RemoveItemByUpdate, GStorageOP.h.
-// sub_4B7E90 (CGStorage::SetItem): Inventory_PutItem, GStorage.h.
+// sub_4B7E90 (CGStorage::SetItem): CGStorage::SetItem, GStorage.h.
 
 // sub_489730 (source in ecx; factory, the first DWORD of the position, 0, 0, 1): a new item
 // object, NULL on failure.

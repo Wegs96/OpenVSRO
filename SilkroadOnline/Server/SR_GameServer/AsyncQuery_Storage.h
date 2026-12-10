@@ -26,13 +26,7 @@ class CInstanceBindingOptionWithItem;
 
 struct RefPrice;
 
-// The storages of an object (CGStorage, the inventory and the chests of a player or a pet).
 class CGStorage;
-
-inline CGStorage* GObjChar_GetStorage(CGObjChar* pChar, DWORD dwOffset)
-{
-    return (CGStorage*)((BYTE*)pChar + dwOffset);
-}
 
 // AQ_StorageUpdater (vftable 0xAE5688, 0x1D8 bytes; AsyncQuery_Storage.cpp): the statements of
 // one inventory / storage operation (STORAGE_UPDATE, operation m_Update.m_byOperation). Init
@@ -155,9 +149,9 @@ AQ_JOB_POOL_DECL(AQ_StorageUpdater);
 
 // The price block of an update (+0x88): the 0x88 bytes the update code calls STORAGE_UPDATE_LIST
 // are a RefPrice (mask, then 16 amounts) in the package item code.
-inline const RefPrice& StorageUpdate_GetPrice(const STORAGE_UPDATE& update)
+inline const RefPrice& STORAGE_UPDATE::GetPrice() const
 {
-    return *(const RefPrice*)&update.m_List;
+    return *(const RefPrice*)&m_List;
 }
 
 // The statement of a _Rent_Info_Manager call for the rent info of pItem (the formatting shared
@@ -402,14 +396,6 @@ public:
 
 AQ_JOB_POOL_DECL(AQ_StorageUpdaterForCashPacakageItem);
 
-// The package order an update points to (STORAGE_UPDATE +0x60).
-// sub_459DB0 (order in eax): the ID of the shop group of the order, the key of its stock (code
-// name +0x18 -> +0x20, country (+4) -> +4; the order's +0x18 and the group are asserted).
-WORD PackageOrder_GetStockQuantity(const BYTE* pOrder);
-
-// sub_459E00 (order in esi): the DWORD +8 of the order's +4 (asserted).
-DWORD PackageOrder_GetValue(const BYTE* pOrder);
-
 // ---------------------------------------------------------------------------------------------
 // Provided by GS21 / GS34 .. GS41 / GS70
 
@@ -423,6 +409,7 @@ class CDBRecord;
 
 // DBRecord21D8_Slot9: CInstanceChestInfo::AddChestSize (slot 9; the record +0x21D8 is the chest info; LINKGAP pass 3).
 
+// The storage kinds of CGObjPC::GetStorage (the offsets of the storages in the object).
 enum
 {
     GOBJ_STORAGE_INVENTORY      = 0x1C10,   // every storage owner

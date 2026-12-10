@@ -30,7 +30,7 @@ public:
     // CGameTriggerAction::dtor (0x67D880): Clear (directly), the map, the string, the base.
     virtual ~CGameTriggerAction();
     // CGameTriggerAction::vf01 (0x67D920): the base's Clear, the delay, the group name, the
-    // trigger and the map nodes (BUG(GS-2331): the parameters are not deleted).
+    // trigger and the parameters (deleted) with the map nodes.
     virtual void Clear();                                                   // 1
     // Slot 3: the action runs for the event of the type (every leaf takes the two arguments;
     // CREATEOBJECT_TELEPORT 0x6838A0 reads the world / layer from the argument).
@@ -268,7 +268,7 @@ public:
     // no zone, the switch text cleared.
     virtual void Clear();                                                   // 1
     // CGameTriggerAction_SWITCH_EVENTZONE::vf05 (0x683BC0): the base's set-up, then the
-    // parameters EVENT_ZONE_SELECT (the zone by its name, GameReferenceData_FindEventZoneByName)
+    // parameters EVENT_ZONE_SELECT (the zone by its name, CReferenceData::FindEventZoneByName)
     // and ON_OFF_SWITCH (the text); both looked up with the map's operator[]. 0 when one is
     // missing or not found.
     virtual int Init(const RefTriggerAction* pRef, CGameTrigger* pTrigger); // 5
@@ -525,6 +525,11 @@ public:
     // name, NULL without one.
     static CGameTriggerVariable* Find(GameTriggerVariableMap* pMap, const std::string& strName);
 
+private:
+    // The variables of one trigger whose Type is the scope go into the map (LoadVariables'
+    // inner loop; a variable whose Init fails is skipped).
+    static void LoadOfTrigger(int nTriggerID, GameTriggerVariableMap* pMap, LPCSTR pszScope);
+
 public:
     BYTE            m_bInUse;       // +04
     int             m_nBindTriggerID; // +08
@@ -561,11 +566,11 @@ public:
     // sub_67E670 (trigger in esi; the destructor, ReleaseTriggers, chunk 111): no event map;
     // the events, conditions and actions released (ReleaseEvents / ReleaseConditions /
     // ReleaseActions), the variables back to their pool (ReleaseAll); ID 0, IsActive 1,
-    // IsRepeat 0. Unlike Reset nothing is checked. eax: ReleaseAll's (the callers ignore it).
+    // IsRepeat 0. Unlike Reset nothing is checked.
     void Clear();                                                           // 0x67E670
     // sub_67EB20 (map in eax; CGameWorldLayer::vf05, NoOp_13, the trigger map's destructor
-    // sub_5F2590, chunk 111): every trigger of the map is cleared (Clear; a NULL entry would
-    // crash), then the map is emptied. See BUG(GS-3412).
+    // sub_5F2590, chunk 111): every trigger of the map is cleared and deleted (the binary only
+    // runs Clear and leaks the trigger), then the map is emptied.
     static void ReleaseTriggers(std::map<DWORD, CGameTrigger*>* pMap);      // 0x67EB20
     // NoOp_13 (0x67EB00, map in eax; CGameWorldLayer::vf04, sub_5F2530, chunk 111):
     // ReleaseTriggers when the map is not empty. 1.
@@ -605,7 +610,7 @@ public:
     static int ClearEventMap(GameTriggerEventMap* pMap);                    // 0x67E510
     // sub_67E570 (map in edx, type in ebx, argument in esi; sub_5F3210): every event of the
     // type gets slot 3 with the type and the argument (rewound: m_dwPos 0); a NULL entry is
-    // asserted. eax: the iterator's leftover (the callers ignore it).
+    // asserted.
     static void FireEvents(GameTriggerEventMap* pMap, const DWORD* pdwType, CGameEventArg* pArg);
     // sub_67EA20 (type in ebx, trigger in esi, argument in edi; the leaf events' slot 3
     // 0x6999F0): an active trigger whose conditions pass runs its actions; a trigger that does

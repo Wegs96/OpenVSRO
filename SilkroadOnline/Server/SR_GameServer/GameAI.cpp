@@ -308,9 +308,9 @@ int CGameAI::BuildWorldHives()
 int CGameAI::CreateHives(WORD wWorldID, HiveMap* pFirstMap, HiveMap* pAllMap)
 {
     CReferenceData::RefHiveMap& mapHive =
-        reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData())->m_mapHive;
+        GetSingleton_CGameReferenceData()->m_mapHive;
     CReferenceData::RefHiveMap::iterator itEnd =
-        reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData())->m_mapHive.end();
+        GetSingleton_CGameReferenceData()->m_mapHive.end();
 
     for (CReferenceData::RefHiveMap::iterator it = mapHive.begin(); it != itEnd; ++it)
     {
@@ -329,7 +329,7 @@ int CGameAI::CreateHives(WORD wWorldID, HiveMap* pFirstMap, HiveMap* pAllMap)
     }
 
     for (CReferenceData::RefHiveMap::iterator it =
-             reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData())
+             GetSingleton_CGameReferenceData()
                  ->m_mapHive.begin();
          it != itEnd; ++it)
     {
@@ -481,9 +481,9 @@ void CGameAI::OnSchedule()
 BYTE CGameAI::BuildTacticsGroups()
 {
     CReferenceData::RefTacticsMap& mapTactics =
-        reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData())->m_mapTactics;
+        GetSingleton_CGameReferenceData()->m_mapTactics;
     CReferenceData::RefTacticsMap::iterator itEnd =
-        reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData())->m_mapTactics.end();
+        GetSingleton_CGameReferenceData()->m_mapTactics.end();
 
     for (CReferenceData::RefTacticsMap::iterator it = mapTactics.begin(); it != itEnd; ++it)
     {
@@ -529,23 +529,23 @@ AI_TACTICS_GROUP* CGameAI::FindTacticsGroup(DWORD dwKey)
     return it->second;
 }
 
-RefTacticsRow* TacticsGroup_Pick(const AI_TACTICS_GROUP* pGroup, BYTE bWithoutFlag)
+RefTacticsRow* AI_TACTICS_GROUP::Pick(BYTE bWithoutFlag) const
 {
-    int nWithFlag = (int)pGroup->vecWithFlag.size();
-    int nWithoutFlag = (int)pGroup->vecWithoutFlag.size();
+    int nWithFlag = (int)vecWithFlag.size();
+    int nWithoutFlag = (int)vecWithoutFlag.size();
     if (!bWithoutFlag)
     {
         if (!nWithFlag)
             return NULL;
         if (nWithFlag == 1)
-            return pGroup->vecWithFlag.at(0);
-        return pGroup->vecWithFlag.at((unsigned)(abs(rand()) % nWithFlag));
+            return vecWithFlag.at(0);
+        return vecWithFlag.at((unsigned)(abs(rand()) % nWithFlag));
     }
     if (!nWithoutFlag)
         return NULL;
     if (nWithoutFlag != 1)
-        return pGroup->vecWithoutFlag.at((unsigned)(abs(rand()) % nWithoutFlag));
-    return pGroup->vecWithoutFlag.at(0);
+        return vecWithoutFlag.at((unsigned)(abs(rand()) % nWithoutFlag));
+    return vecWithoutFlag.at(0);
 }
 
 // sub_54C0E0 (reference in eax, CGameAI in ecx, bWithoutFlag pushed): the tactics of the group
@@ -568,9 +568,9 @@ void* CGameAI::FindForRef(const RefObjCommon* pRef, int nZero)
         if (!pGroup)
             return NULL;
     }
-    RefTacticsRow* pTactics = TacticsGroup_Pick(pGroup, bWithoutFlag);
+    RefTacticsRow* pTactics = pGroup->Pick(bWithoutFlag);
     if (!pTactics)
-        return TacticsGroup_Pick(pGroup, bWithoutFlag == 0);
+        return pGroup->Pick(bWithoutFlag == 0);
     return pTactics;
 }
 
@@ -586,7 +586,11 @@ CMsg* CGameAI::AllocCmdMsg()
 
 LONG CGameAI::ReleaseCmdMsg(CMsg* pMsg)
 {
-    // BUG(GS-990): the message is reset before the NULL check.
+    if (!pMsg)
+    {
+        BSAssertFail();
+        return 0;
+    }
     pMsg->Reset(0);
     m_MsgPool.Free(pMsg);
     return 0;

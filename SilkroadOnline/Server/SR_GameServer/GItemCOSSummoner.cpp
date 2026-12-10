@@ -371,8 +371,7 @@ void CGItemCOSSummoner::UseSummonOrScroll(CMsg* pMsg, WORD* pwResult, DWORD nArg
             *pwResult = 5;
             return;
         }
-        const RefObjChar* pRefCOS = (const RefObjChar*)GameReferenceData_FindObjByCodeName(
-            GetSingleton_CGameReferenceData(), strCode);
+        const RefObjChar* pRefCOS = (const RefObjChar*)GetSingleton_CGameReferenceData()->FindObjByCodeName(strCode);
         if (!pRefCOS)
         {
             BSAssertFail();
@@ -437,8 +436,8 @@ int CGItemCOSSummoner::SendStateToOwner()
     CGObjPC* pPC = (CGObjPC*)m_pOwner;
     if (!pCOS)
         BSAssertFail();
-    CPCInventory* pInventory = (CPCInventory*)((BYTE*)pPC + 0x1C10);
-    BYTE bySlot = ((CGStorage*)pInventory)->FindItemSlotFrom(this, 13);
+    CGStorage* pInventory = pPC->GetInventory();
+    BYTE bySlot = pInventory->FindItemSlotFrom(this, 13);
     if (bySlot == 0xFF)
         BSAssertFail();
     BYTE byState = GetSummonState(pCOS->State);
@@ -461,8 +460,8 @@ void CGItemCOSSummoner::SetEngagedCOS(CInstanceCOS* pCOS)
         CDateTime timeEnd(end.year, end.month, end.day, end.hour, end.minute, end.second);
         CTimeSpan span = timeEnd - now;
         CGObjPC* pPC = (CGObjPC*)m_pOwner;
-        CPCInventory* pInventory = (CPCInventory*)((BYTE*)pPC + 0x1C10);
-        BYTE bySlot = ((CGStorage*)pInventory)->FindItemSlotFrom(this, 13);
+        CGStorage* pInventory = pPC->GetInventory();
+        BYTE bySlot = pInventory->FindItemSlotFrom(this, 13);
         if (bySlot == 0xFF)
             BSAssertFail();
         static_cast<CGObjPC*>(m_pOwner)->SendItemChange(pInventory, bySlot, 0x80, 0, span.m_lSpan);

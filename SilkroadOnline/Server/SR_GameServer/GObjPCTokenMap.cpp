@@ -48,15 +48,7 @@
 namespace
 {
 
-// The hash map +0xB0C of the game reference data (the value of a code name).
-typedef stdext::hash_map<std::string, DWORD> GameRefNameMapB0C;
-
-inline GameRefNameMapB0C* GameReferenceData_GetB0C(CGameReferenceData* pRef)
-{
-    return (GameRefNameMapB0C*)((BYTE*)pRef + 0xB0C);
-}
-
-// The gold limits of an operation: 0x0A and 0x18 / the others (as in Msg_ReadStorageUpdate).
+// The gold limits of an operation: 0x0A and 0x18 / the others (as in STORAGE_UPDATE::Read).
 const __int64 STORAGE_MSG_GOLD_LIMIT_SMALL = 100000000;
 
 const __int64 STORAGE_MSG_GOLD_LIMIT = 1000000000;
@@ -82,145 +74,145 @@ void WriteSubStacks(CMsg* pMsg, const STORAGE_UPDATE* pUpdate)
 
 }  // namespace
 
-void Msg_WriteStorageUpdate(CMsg* pMsg, STORAGE_UPDATE* pUpdate, int nMode)
+void STORAGE_UPDATE::Write(CMsg* pMsg, int nMode)
 {
-    *pMsg << pUpdate->m_byOperation;
+    *pMsg << m_byOperation;
 
     // RefPrice::SetCost of currency 0 inlined: the clamped gold amount (+0x90) is set again; a
     // second silk price is asserted and nothing is set.
-    __int64 nLimit = (pUpdate->m_byOperation == 0x0A || pUpdate->m_byOperation == 0x18)
+    __int64 nLimit = (m_byOperation == 0x0A || m_byOperation == 0x18)
                    ? STORAGE_MSG_GOLD_LIMIT_SMALL : STORAGE_MSG_GOLD_LIMIT;
-    __int64 nGold = pUpdate->m_List.anValue[0];
+    __int64 nGold = m_List.anValue[0];
     if (nGold < 0)
         nGold = 0;
     else if (nGold >= nLimit)
         nGold = nLimit;
     if (RefPrice::GetCurrencyTypeTable()[0] == 3 &&
-        ((const RefPrice*)&pUpdate->m_List)->GetSilkCost())
+        ((const RefPrice*)&m_List)->GetSilkCost())
     {
         BSAssertFail();
     }
     else
     {
-        pUpdate->m_List.nCount |= 1;
-        pUpdate->m_List.anValue[0] = nGold;
+        m_List.nCount |= 1;
+        m_List.anValue[0] = nGold;
     }
 
-    BYTE byOperation = pUpdate->m_byOperation;
+    BYTE byOperation = m_byOperation;
     switch (byOperation)
     {
     case 0x00:
     case 0x10:
         if (byOperation == 0x10)
-            *pMsg << pUpdate->m_dw30;
-        *pMsg << pUpdate->m_bySrcSlot;
-        *pMsg << pUpdate->m_bySlot;
-        *pMsg << pUpdate->m_wCount;
-        if (nMode == STORAGE_MSG_MODE_ANSWER && pUpdate->m_byOperation == 0x00)
-            WriteSubStacks(pMsg, pUpdate);
+            *pMsg << m_dw30;
+        *pMsg << m_bySrcSlot;
+        *pMsg << m_bySlot;
+        *pMsg << m_wCount;
+        if (nMode == STORAGE_MSG_MODE_ANSWER && m_byOperation == 0x00)
+            WriteSubStacks(pMsg, this);
         break;
 
     case 0x01:
-        *pMsg << pUpdate->m_bySrcSlot;
-        *pMsg << pUpdate->m_bySlot;
-        *pMsg << pUpdate->m_wCount;
+        *pMsg << m_bySrcSlot;
+        *pMsg << m_bySlot;
+        *pMsg << m_wCount;
         if (nMode != STORAGE_MSG_MODE_ANSWER)
-            *pMsg << pUpdate->m_dw0C;
+            *pMsg << m_dw0C;
         break;
 
     case 0x02:
     case 0x03:
     case 0x1E:
     case 0x1F:
-        *pMsg << pUpdate->m_bySrcSlot;
-        *pMsg << pUpdate->m_bySlot;
+        *pMsg << m_bySrcSlot;
+        *pMsg << m_bySlot;
         if (nMode != STORAGE_MSG_MODE_ANSWER)
-            *pMsg << pUpdate->m_dw0C;
+            *pMsg << m_dw0C;
         break;
 
     case 0x04:
-        *pMsg << pUpdate->m_bySrcSlot;
+        *pMsg << m_bySrcSlot;
         if (nMode == STORAGE_MSG_MODE_ANSWER)
-            *pMsg << pUpdate->m_bySlot;
+            *pMsg << m_bySlot;
         break;
 
     case 0x05:
-        *pMsg << pUpdate->m_bySrcSlot;
+        *pMsg << m_bySrcSlot;
         break;
 
     case 0x06:
     case 0x11:
     case 0x1C:
         if (byOperation == 0x11)
-            *pMsg << pUpdate->m_dw30;
+            *pMsg << m_dw30;
         else if (byOperation == 0x1C)
-            *pMsg << pUpdate->m_dwOwnerID;
+            *pMsg << m_dwOwnerID;
         if (nMode == STORAGE_MSG_MODE_ANSWER)
-            *pMsg << pUpdate->m_bySlot;
+            *pMsg << m_bySlot;
         else
-            *pMsg << pUpdate->m_dw0C;
+            *pMsg << m_dw0C;
         break;
 
     case 0x07:
     case 0x12:
     case 0x17:
         if (byOperation == 0x12)
-            *pMsg << pUpdate->m_dw30;
-        if (pUpdate->m_byOperation == 0x17)
-            *pMsg << pUpdate->m_dw118;
-        *pMsg << pUpdate->m_bySrcSlot;
+            *pMsg << m_dw30;
+        if (m_byOperation == 0x17)
+            *pMsg << m_dw118;
+        *pMsg << m_bySrcSlot;
         break;
 
     case 0x08:
     case 0x13:
     case 0x2B:
         if (byOperation == 0x13)
-            *pMsg << pUpdate->m_dw30;
+            *pMsg << m_dw30;
         if (nMode == STORAGE_MSG_MODE_ANSWER)
         {
             // The slots of the bought stacks, then (0x2B) the moved stacks.
-            BYTE bySlots = (BYTE)pUpdate->m_vec64.size();
-            *pMsg << pUpdate->m_by02;
-            *pMsg << pUpdate->m_bySrcSlot;
+            BYTE bySlots = (BYTE)m_vec64.size();
+            *pMsg << m_by02;
+            *pMsg << m_bySrcSlot;
             *pMsg << bySlots;
             for (int i = 0; i < bySlots; ++i)
-                *pMsg << pUpdate->m_vec64.at(i);
-            *pMsg << pUpdate->m_wCount;
-            if (pUpdate->m_byOperation == 0x2B)
+                *pMsg << m_vec64.at(i);
+            *pMsg << m_wCount;
+            if (m_byOperation == 0x2B)
             {
-                BYTE byCount = (BYTE)pUpdate->m_vecSub.size();
+                BYTE byCount = (BYTE)m_vecSub.size();
                 *pMsg << byCount;
                 for (int i = 0; i < byCount; ++i)
                 {
-                    *pMsg << pUpdate->m_vecSub.at(i).m_bySrcSlot;
-                    *pMsg << pUpdate->m_vecSub.at(i).m_wCount;
+                    *pMsg << m_vecSub.at(i).m_bySrcSlot;
+                    *pMsg << m_vecSub.at(i).m_wCount;
                 }
             }
         }
         else
         {
-            *pMsg << pUpdate->m_by02;
-            *pMsg << pUpdate->m_bySrcSlot;
-            *pMsg << pUpdate->m_wCount;
-            *pMsg << pUpdate->m_dw0C;
+            *pMsg << m_by02;
+            *pMsg << m_bySrcSlot;
+            *pMsg << m_wCount;
+            *pMsg << m_dw0C;
         }
         break;
 
     case 0x09:
     case 0x14:
         if (byOperation == 0x14)
-            *pMsg << pUpdate->m_dw30;
-        *pMsg << pUpdate->m_bySrcSlot;
-        *pMsg << pUpdate->m_wCount;
-        *pMsg << pUpdate->m_dw0C;
+            *pMsg << m_dw30;
+        *pMsg << m_bySrcSlot;
+        *pMsg << m_wCount;
+        *pMsg << m_dw0C;
         if (nMode == STORAGE_MSG_MODE_ANSWER)
-            *pMsg << pUpdate->m_byIndex;
+            *pMsg << m_byIndex;
         break;
 
     case 0x0A:
-        if (pUpdate->m_List.anValue[0] >= 0xFFFFFFFFi64)
+        if (m_List.anValue[0] >= 0xFFFFFFFFi64)
             BSAssertFail();
-        *pMsg << pUpdate->m_List.anValue[0];
+        *pMsg << m_List.anValue[0];
         break;
 
     case 0x0B:
@@ -228,134 +220,127 @@ void Msg_WriteStorageUpdate(CMsg* pMsg, STORAGE_UPDATE* pUpdate, int nMode)
     case 0x0D:
     case 0x20:
     case 0x21:
-        if (pUpdate->m_List.anValue[0] == 0x7FFFFFFFFFFFFFFFi64)
+        if (m_List.anValue[0] == 0x7FFFFFFFFFFFFFFFi64)
             BSAssertFail();
-        *pMsg << pUpdate->m_List.anValue[0];
+        *pMsg << m_List.anValue[0];
         break;
 
     case 0x0E:
     case 0x15:
-        *pMsg << pUpdate->m_bySlot;
+        *pMsg << m_bySlot;
         if (nMode == STORAGE_MSG_MODE_ANSWER)
-            *pMsg << pUpdate->m_by08;
+            *pMsg << m_by08;
         break;
 
     case 0x0F:
     case 0x16:
-        *pMsg << pUpdate->m_bySrcSlot;
+        *pMsg << m_bySrcSlot;
         if (nMode == STORAGE_MSG_MODE_ANSWER)
-            *pMsg << pUpdate->m_by08;
+            *pMsg << m_by08;
         break;
 
     case 0x18:
         if (nMode != STORAGE_MSG_MODE_ANSWER)
         {
-            if (pUpdate->m_List.anValue[4] >= 0xFFFFFFFFi64)
+            if (m_List.anValue[4] >= 0xFFFFFFFFi64)
                 BSAssertFail();
-            *pMsg << pUpdate->m_w12;
-            *pMsg << pUpdate->m_by14;
-            *pMsg << pUpdate->m_by02;
-            *pMsg << pUpdate->m_bySrcSlot;
-            *pMsg << pUpdate->m_str11C;
-            *pMsg << pUpdate->m_wCount;
-            *pMsg << pUpdate->m_List.anValue[4];
-            *pMsg << pUpdate->m_dw0C;
+            *pMsg << m_w12;
+            *pMsg << m_by14;
+            *pMsg << m_by02;
+            *pMsg << m_bySrcSlot;
+            *pMsg << m_str11C;
+            *pMsg << m_wCount;
+            *pMsg << m_List.anValue[4];
+            *pMsg << m_dw0C;
         }
         else
         {
-            BYTE bySlots = (BYTE)pUpdate->m_vec64.size();
-            *pMsg << pUpdate->m_w12;
-            *pMsg << pUpdate->m_by14;
-            *pMsg << pUpdate->m_by02;
-            *pMsg << pUpdate->m_bySrcSlot;
+            BYTE bySlots = (BYTE)m_vec64.size();
+            *pMsg << m_w12;
+            *pMsg << m_by14;
+            *pMsg << m_by02;
+            *pMsg << m_bySrcSlot;
             *pMsg << bySlots;
-            for (std::vector<BYTE>::const_iterator it = pUpdate->m_vec64.begin();
-                 it != pUpdate->m_vec64.end(); ++it)
+            for (std::vector<BYTE>::const_iterator it = m_vec64.begin();
+                 it != m_vec64.end(); ++it)
             {
                 BYTE bySlot = *it;
                 *pMsg << bySlot;
             }
-            *pMsg << pUpdate->m_wCount;
+            *pMsg << m_wCount;
         }
         break;
 
     case 0x1A:
     case 0x1B:
-        *pMsg << pUpdate->m_dw0C;
-        *pMsg << pUpdate->m_bySrcSlot;
-        *pMsg << pUpdate->m_bySlot;
+        *pMsg << m_dw0C;
+        *pMsg << m_bySrcSlot;
+        *pMsg << m_bySlot;
         break;
 
     case 0x1D:
-        *pMsg << pUpdate->m_bySrcSlot;
-        *pMsg << pUpdate->m_bySlot;
-        *pMsg << pUpdate->m_wCount;
+        *pMsg << m_bySrcSlot;
+        *pMsg << m_bySlot;
+        *pMsg << m_wCount;
         if (nMode != STORAGE_MSG_MODE_ANSWER)
-            *pMsg << pUpdate->m_dw0C;
+            *pMsg << m_dw0C;
         break;
 
     case 0x22:
         if (nMode == STORAGE_MSG_MODE_ANSWER)
         {
-            *pMsg << pUpdate->m_bySlot;
-            *pMsg << pUpdate->m_byIndex;
-            *pMsg << pUpdate->m_wCount;
+            *pMsg << m_bySlot;
+            *pMsg << m_byIndex;
+            *pMsg << m_wCount;
         }
         break;
 
     case 0x23:
     case 0x24:
-        *pMsg << pUpdate->m_bySrcSlot;
+        *pMsg << m_bySrcSlot;
         if (nMode == STORAGE_MSG_MODE_ANSWER)
         {
-            *pMsg << pUpdate->m_bySlot;
-            *pMsg << pUpdate->m_wCount;
-            WriteSubStacks(pMsg, pUpdate);
+            *pMsg << m_bySlot;
+            *pMsg << m_wCount;
+            WriteSubStacks(pMsg, this);
         }
         else
         {
-            *pMsg << pUpdate->m_bySlot;
+            *pMsg << m_bySlot;
         }
         break;
 
     case 0x27:
-        *pMsg << pUpdate->m_bySrcSlot;
-        *pMsg << pUpdate->m_bySlot;
-        *pMsg << pUpdate->m_wCount;
+        *pMsg << m_bySrcSlot;
+        *pMsg << m_bySlot;
+        *pMsg << m_wCount;
         break;
 
     case 0x28:
-        *pMsg << pUpdate->m_adwParam[3];
-        *pMsg << pUpdate->m_bySrcSlot;
-        *pMsg << pUpdate->m_bySlot;
-        *pMsg << pUpdate->m_wCount;
+        *pMsg << m_adwParam[3];
+        *pMsg << m_bySrcSlot;
+        *pMsg << m_bySlot;
+        *pMsg << m_wCount;
         break;
 
     case 0x29:
         if (nMode == STORAGE_MSG_MODE_ANSWER)
         {
-            BYTE byValue = (BYTE)pUpdate->m_adwParam[2];
+            BYTE byValue = (BYTE)m_adwParam[2];
             *pMsg << byValue;
-            *pMsg << pUpdate->m_adwParam[3];
-            *pMsg << pUpdate->m_wCount;
+            *pMsg << m_adwParam[3];
+            *pMsg << m_wCount;
         }
         break;
 
     case 0x2A:
-        *pMsg << pUpdate->m_bySlot;
+        *pMsg << m_bySlot;
         break;
 
     default:
         BSAssertFail();
         break;
     }
-}
-
-void Msg_WriteWordByteByte(const BYTE* pData, CMsg* pMsg)
-{
-    pMsg->WriteBytes(pData, 2);
-    pMsg->WriteBytes(pData + 2, 1);
-    pMsg->WriteBytes(pData + 3, 1);
 }
 
 BOOL TypeID_Is4_1_1_1(const WORD* pwTypeID)
@@ -384,28 +369,19 @@ void* DwordPtrMap_Find(DwordPtrMap* pMap, DWORD dwKey)
     return it->second;
 }
 
-DWORD GameReferenceData_FindB0CByName(const char* pszName, CGameReferenceData* pRef)
+void ITEM_OPTION_BLOCK::Reset()
 {
-    GameRefNameMapB0C* pMap = GameReferenceData_GetB0C(pRef);
-    GameRefNameMapB0C::iterator it = pMap->find(std::string(pszName));
-    if (it == pMap->end())
-        return 0;
-    return it->second;
-}
-
-void ItemOptionBlock_Reset(ITEM_OPTION_BLOCK* pBlock)
-{
-    pBlock->dwFlags |= 0xF;
-    pBlock->byOptLevel = 0;
-    pBlock->nVariance = 0;
-    pBlock->dwData = 0;
-    pBlock->byMagParamNum = 0;
+    dwFlags |= 0xF;
+    byOptLevel = 0;
+    nVariance = 0;
+    dwData = 0;
+    byMagParamNum = 0;
     for (int i = 0; i < 12; ++i)
     {
-        pBlock->dwFlags |= 2;
-        pBlock->anMagParam[i] = 0;
+        dwFlags |= 2;
+        anMagParam[i] = 0;
     }
-    pBlock->dwFlags = 0;
+    dwFlags = 0;
 }
 
 void CInstanceItem::CopyColumns(const CInstanceItem* pSrc)
@@ -431,9 +407,9 @@ void CInstanceItem::CopyColumns(const CInstanceItem* pSrc)
     SetColumn(&InstanceItemData::Serial64, pSrc->Serial64);
 }
 
-DWORD GameRefData_FindQuestID(CGameReferenceData* pRef, const std::string* pstrCodeName)
+DWORD CReferenceData::FindQuestID(const std::string* pstrCodeName)
 {
-    CReferenceData::RefQuestMap& map = ((CReferenceData*)pRef)->m_mapQuest;
+    CReferenceData::RefQuestMap& map = m_mapQuest;
     for (CReferenceData::RefQuestMap::iterator it = map.begin(); it != map.end(); ++it)
     {
         const RefQuest* pQuest = it->second;
@@ -455,12 +431,6 @@ void CInstancePC::SetPosition(const Vector3* pPos)
     SetColumn(&InstancePCData::PosX, pPos->x);
     SetColumn(&InstancePCData::PosY, pPos->y);
     SetColumn(&InstancePCData::PosZ, pPos->z);
-}
-
-// sub_4F9980 (GObjPC.h; sub_4DDBC0)
-void Record_Sub4F9980(CInstanceObj* pRecord, std::string strText)
-{
-    static_cast<CInstancePC*>(pRecord)->SetColumn(&InstancePCData::NickName16, strText);
 }
 
 // sub_4F9A30

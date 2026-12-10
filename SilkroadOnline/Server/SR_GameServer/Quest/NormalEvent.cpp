@@ -7,7 +7,7 @@
 #include "ServerCommon/RefDataObj.h"            // RefObjCommon
 #include "ServerCommon/RefDataQuest.h"          // CReferenceData::FindEventReward
 #include "ServerCommon/ReferenceData.h"
-#include "SR_GameServer/GameExtern.h"              // GameReferenceData_FindObj
+#include "SR_GameServer/GameExtern.h"              // CReferenceData::FindObj
 #include "SR_GameServer/GameServerExtern.h"        // g_pGameReferenceData
 #include "SR_GameServer/GObjChar.h"
 #include "SR_GameServer/GObjPC.h"
@@ -24,19 +24,12 @@
 #include "NavMesh_new/RegionID.h"
 #include "NavMesh_new/RegionManagerBody.h"         // IRegionManager (C130)
 #include "SR_GameServer/GameWorldExtern.h"         // g_pRegionManager (C130)
-#include "SR_GameServer/GObjPC_COSManager.h"       // RefDataMap238_Find (C130)
+#include "SR_GameServer/GObjPC_COSManager.h"
 #include "SR_GameServer/MapFind.h"                 // MapFindValue (C130)
 #include "SR_GameServer/QuestManager.h"            // g_vecEventObject (C130)
 
 namespace
 {
-
-// What a std::vector leaves in eax after an operation that ended at its end pointer.
-template <class V>
-inline int VectorEndPtr(V& vec)
-{
-    return (int)(INT_PTR)vec.end()._Myptr;
-}
 
 // 0x559C70 (ReturnConst_0_6, folded: xor eax, eax / ret): LuaHisilkroadUpdate and LuaChkRevItem.
 int LuaReturnZero(lua_State* L)
@@ -129,10 +122,16 @@ CQuestScriptData::CQuestScriptData()
     m_Place.y = 0.0f;
     m_Place.x = 0.0f;
     memset(&m_pszTalkMenuItem, 0, 0x778);
-    // BUG(GS-2010): the block is zero-filled after its string, vectors and map were constructed:
-    // their pointers become NULL (the map's head node and any string buffer leak) and the map
-    // is left without a head node.
-    memset(&m_Block, 0, 0x2FE0);
+    // The plain members of the block are zeroed. The binary memsets the whole block (0x2FE0)
+    // over its constructed string, vectors and map: the map's head node leaks and the map is
+    // left without one.
+    memset(&m_Block, 0, FIELD_OFFSET(sQuestScriptBlock, m_str50));
+    memset(&m_Block.m_dwQuestID, 0, FIELD_OFFSET(sQuestScriptBlock, m_vec2F74) -
+                                        FIELD_OFFSET(sQuestScriptBlock, m_dwQuestID));
+    m_Block.m_pPlayer = NULL;
+    m_Block.m_pObject = NULL;
+    m_Block.m_nKind = 0;
+    m_Block.m_dwHandlers = 0;
 }
 
 Quest::CGameServer* g_pEventGameServer = NULL;  // 0xC8277C
@@ -162,9 +161,8 @@ sEventReward::sEventReward()
 // sub_92DBD0
 sEventReward::~sEventReward()
 {
-    // BUG(GS-2011): the items are only freed when the map is empty, so the items of a loaded
-    // reward are never freed.
-    if (m_mapItem.empty())
+    // The binary frees the items only when the map is empty (never); here when it is not.
+    if (!m_mapItem.empty())
     {
         for (ItemMap::iterator it = m_mapItem.begin(); it != m_mapItem.end(); ++it)
         {
@@ -259,8 +257,8 @@ int CNormalEvent::OnAccepted(CGObjPC* pPC)
     return nResult;
 }
 
-// vf04: every NPC drops its three handlers, the NPC list is emptied. eax: 0 after emptying a
-// filled list, the end pointer of an empty one.
+// vf04: every NPC drops its three handlers, the NPC list is emptied. 0 (the original's eax is
+// the end pointer of an empty list; IQuest slot 4 has no caller that reads it).
 int CNormalEvent::Slot04()
 {
     g_pEventGameServer->Log(0, "Quest Uninitialize: %s[%d]", m_strCodeName.c_str(), m_dwID);
@@ -273,9 +271,8 @@ int CNormalEvent::Slot04()
         pNPC->UnregisterEventHandler(m_aadwNPCHandler[nIndex][1]);
         pNPC->UnregisterEventHandler(m_aadwNPCHandler[nIndex][2]);
     }
-    int nResult = m_vecNPC.empty() ? VectorEndPtr(m_vecNPC) : 0;
     m_vecNPC.clear();
-    return nResult;
+    return 0;
 }
 
 // vf16
@@ -370,15 +367,14 @@ int CNormalEvent::GiveReward(IGObj* pObj, IGObj* pSource)
         {
             if (!g_pGameReferenceData)
                 BSAssertFail();
-            const RefObjCommon* pRef = (const RefObjCommon*)GameReferenceData_FindObj(
-                g_pGameReferenceData, pItem->m_dwRefItemID);
+            const RefObjCommon* pRef = (const RefObjCommon*)g_pGameReferenceData->FindObj(pItem->m_dwRefItemID);
             if (!pRef)
                 return 0;
             const char* pszCodeName = pRef->CodeName128.c_str();
             const char* pszRent = pItem->m_strRentCodeName.c_str();
             if (!g_pGameReferenceData)
                 BSAssertFail();
-            if (GameReferenceData_FindB0CByName(pszRent, g_pGameReferenceData))
+            if (g_pGameReferenceData->FindRentItem(pszRent))
             {
                 pObj->AddItem_EXT(0, pszCodeName, pItem->m_dwCount, &dwResult, 1, 0, 0, 0, 0, 1,
                                   0, (int)(INT_PTR)pItem->m_strRentCodeName.c_str());
@@ -420,8 +416,9 @@ int CNormalEvent::GiveReward(IGObj* pObj, IGObj* pSource)
 }
 
 // vf28: every NPC of the code name gets the handlers of the events 1, 11 and 60, the
-// interaction 2, the talk menu title and the talk menu item. Returns the count of the search
-// when it is not positive, else the end pointer of the NPC list.
+// interaction 2, the talk menu title and the talk menu item. Returns the count of the search.
+// (The original leaves the end pointer of the NPC list after the walk; the callers, the
+// set-up of the event, do not read it.)
 int CNormalEvent::SetupNPCs()
 {
     if (!m_apszNPCCodeName[0])
@@ -444,7 +441,7 @@ int CNormalEvent::SetupNPCs()
         }
         pHandler += 8;
     }
-    return VectorEndPtr(m_vecNPC);
+    return nResult;
 }
 
 // vf31: the reward of the event ID from the reference data (_RefEventReward and its items).
@@ -469,7 +466,7 @@ int CNormalEvent::LoadReward(DWORD dwEventID)
     if (bNoRef)
         BSAssertFail();
     CReferenceData::RefEventRewardItemList* pList =
-        GameRefData_FindEventRewardItems(g_pGameReferenceData, dwEventID);
+        g_pGameReferenceData->FindEventRewardItems(dwEventID);
     if (!pList)
         return 0;
     for (CReferenceData::RefEventRewardItemList::iterator it = pList->begin();
@@ -549,7 +546,7 @@ int CNormalEvent::HasRewardSlots(IGObj* pObj)
     return 0;
 }
 
-// vf35: no item selected. Returns the address of the item map.
+// vf35: no item selected. TRUE (the original leaves the address of the item map, non-zero).
 int CNormalEvent::ClearRewardSelection()
 {
     for (sEventReward::ItemMap::iterator it = m_Reward.m_mapItem.begin();
@@ -557,7 +554,7 @@ int CNormalEvent::ClearRewardSelection()
     {
         it->second->m_bSelected = 0;
     }
-    return (int)(INT_PTR)&m_Reward.m_mapItem;
+    return TRUE;
 }
 
 // vf36 (tail jumps)
@@ -600,12 +597,13 @@ int CNormalEvent::OnEvent06(IGObj* pObj, int nEvent, int nKind, IGObj* pPlayer)
 }
 
 // vf45: the reward item of the kind (the RefItemID the player chose) is selected for type 1.
-// Returns the item, or the map's head node when there is no such item.
+// Returns the item, or 0 when there is no such item (the original leaves the map's head node;
+// RaiseEvent passes it to the quest manager's raise, whose callers do not read it).
 int CNormalEvent::OnEvent60(IGObj* pObj, int nEvent, int nKind, IGObj* pPlayer)
 {
     sEventReward::ItemMap::iterator it = m_Reward.m_mapItem.find((DWORD)nKind);
     if (it == m_Reward.m_mapItem.end())
-        return (int)(INT_PTR)it._Mynode();
+        return 0;
     sEventRewardItem* pItem = it->second;
     if (pItem && m_Reward.m_byType == 1)
         pItem->m_bSelected = 1;
@@ -691,11 +689,10 @@ BOOL CNormalEvent::GiveRewardOk(IGObj* pSource, IGObj* pObj)
 // ---------------------------------------------------------------------------------------------
 
 // sub_930750
-CReferenceData::RefEventRewardItemList* GameRefData_FindEventRewardItems(
-    CGameReferenceData* pRef, DWORD dwEventID)
+CReferenceData::RefEventRewardItemList* CReferenceData::FindEventRewardItems(DWORD dwEventID)
 {
     CReferenceData::RefEventRewardItemsMap& map =
-        ((CReferenceData*)pRef)->m_mapEventRewardItems;
+        m_mapEventRewardItems;
     CReferenceData::RefEventRewardItemsMap::iterator it = map.find(dwEventID);
     if (it == map.end())
         return NULL;
@@ -776,7 +773,7 @@ bool EventScript_RegisterFunctions()
 // ---------------------------------------------------------------------------------------------
 // Chunk 60
 
-// sub_930820. BUG(GS-2391): the find handle is never closed (see QuestScript_LoadFiles).
+// sub_930820. The find handle is closed on every path (the binary never closes it).
 int EventScript_LoadFiles()
 {
     std::string strPath;
@@ -791,6 +788,7 @@ int EventScript_LoadFiles()
         if (!g_EventScriptState.DoFile(strPath.c_str()))
         {
             BSAssertFail();
+            FindClose(hFind);
             return 0;
         }
         while (FindNextFileA(hFind, &findData))
@@ -800,9 +798,11 @@ int EventScript_LoadFiles()
             if (!g_EventScriptState.DoFile(strPath.c_str()))
             {
                 BSAssertFail();
+                FindClose(hFind);
                 return 0;
             }
         }
+        FindClose(hFind);
     }
     return 1;
 }
@@ -927,12 +927,13 @@ void PushEventName(std::vector<std::string>& vec, const char* psz)
 
 // The menu of LuaShowMenu / LuaShowMenuCommon: the answers nFirst .. nFirst + nCount - 1 of
 // the event (+0x878), slot 84 with the text and the first handler of the NPC of the index.
-// BUG(GS-3810): the answers go into a stack array of 5 DWORDs; a script count above 5
-// overwrites the stack.
+// At most five answers (the stack array of the binary).
 int ShowEventMenu(IGObj* pPlayer, CNormalEvent* pEvent, DWORD dwID, DWORD dwText, int nFirst,
                   int nCount, double dHandlerIndex)
 {
     DWORD adwAnswer[5];
+    if (nCount > 5)
+        nCount = 5;
     for (int i = 0; i < nCount; ++i)
         adwAnswer[i] = pEvent->GetValue878(i + nFirst);
     DWORD dwHandler = pEvent->GetNPCHandler((int)dHandlerIndex);
@@ -1746,9 +1747,7 @@ int LuaDeleteNpc(lua_State* L)
 // by EventScript_RandomizeSpawnPos (range, at least the range away); the first goes by value
 // to an empty function. With a reference object of the code name's ID or a nest of the ID,
 // or when both places get a cell (region manager slot 11), slot 12 (ResolveMove 0, 1) runs on
-// them. Nothing is spawned. 0.
-// BUG(GS-3812): the reference object of the code name is not checked (+8 of NULL for an
-// unknown name).
+// them. Nothing is spawned. 0 (at once for a code name without reference object).
 int LuaSpawnObject(lua_State* L)
 {
     GOBJ_PLACE placeTo;
@@ -1794,17 +1793,18 @@ int LuaSpawnObject(lua_State* L)
         placeTo = place;
         placeFrom = place;
     }
-    const BYTE* pRefObj = GameReferenceData_FindObjByCodeName(GetSingleton_CGameReferenceData(),
-                                                              std::string(pszCodeName));
+    const BYTE* pRefObj = GetSingleton_CGameReferenceData()->FindObjByCodeName(std::string(pszCodeName));
+    if (!pRefObj)
+        return 0;
     EventScript_RandomizeSpawnPos(&placeTo.pos, fRange, &placeTo.wRegionID, fRange);
-    CReferenceData* pRef = reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData());
+    CReferenceData* pRef = GetSingleton_CGameReferenceData();
     RefObjCommonRow* pRow = pRef->FindRefObj(*(const int*)(pRefObj + 0x08));
-    pRef = reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData());
+    pRef = GetSingleton_CGameReferenceData();
     pRef->FindRefObj(*(const int*)(pRefObj + 0x08));
-    pRef = reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData());
+    pRef = GetSingleton_CGameReferenceData();
     RefNestRow* pNestRow = MapFindValue(pRef->m_mapNest, (DWORD)nNest);
-    pRef = reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData());
-    RefDataMap238_Find(&pRef->m_mapTactics, (DWORD)nTactics);
+    pRef = GetSingleton_CGameReferenceData();
+    pRef->FindTactics((DWORD)nTactics);
     g_pRegionManager->ResolveCell(&placeFrom, NULL);
     g_pRegionManager->ResolveCell(&placeTo, NULL);
     if (pRow || pNestRow ||

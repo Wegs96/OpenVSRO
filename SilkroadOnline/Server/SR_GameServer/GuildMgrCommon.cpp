@@ -112,7 +112,7 @@ BOOL CGuildMgrCommon::Load()
 }
 
 // CGuildMgrCommon::vf02 (0x5D1C40): every element is erased while the map is walked, then the
-// map is cleared. eax: the war map's head node (no caller reads it).
+// map is cleared.
 void CGuildMgrCommon::Clear()
 {
     for (GuildMap::iterator it = m_mapGuild.begin(); it != m_mapGuild.end();)
@@ -198,29 +198,28 @@ CInstanceGuild* CGuildMgrCommon::LoadGuildById(DWORD dwGuildID)
     return static_cast<CInstanceGuild*>(list.front());
 }
 
-// CGuildMgrCommon::vf10 (0x5D2480): releases the alliance's record and erases it; al: 0 for
-// an unknown alliance, else 1.
-BOOL CGuildMgrCommon::RemoveAlliance(DWORD dwAllianceID)
+// CGuildMgrCommon::vf10 (0x5D2480): releases the alliance's record and erases it; nothing for
+// an unknown alliance.
+void CGuildMgrCommon::RemoveAlliance(DWORD dwAllianceID)
 {
     AllianceMap::iterator it = m_mapAlliance.find(dwAllianceID);
     if (it == m_mapAlliance.end())
-        return FALSE;
+        return;
     it->second.ReleaseRecord();
     m_mapAlliance.erase(it);
-    return TRUE;
 }
 
 // ---------------------------------------------------------------------------------------------
 // CAlliance
 
 // sub_5D6090
-void GuildGPHistory_WriteToMsgShort(const CInstanceGPHistory* pRecord, CMsg* pMsg)
+void CInstanceGPHistory::WriteToMsgShort(CMsg* pMsg) const
 {
-    const TIMESTAMP_STRUCT& t = pRecord->UsedTime;
+    const TIMESTAMP_STRUCT& t = UsedTime;
     CDateTime dt(t.year, t.month, t.day, t.hour, t.minute, t.second);
     DWORD dwTime = (DWORD)dt.GetTime();
     pMsg->WriteBytes(&dwTime, 4);
-    *pMsg << pRecord->CharName.c_str();
-    pMsg->WriteBytes(&pRecord->UsedGP, 4);
-    pMsg->WriteBytes(&pRecord->Reason, 1);
+    *pMsg << CharName.c_str();
+    pMsg->WriteBytes(&UsedGP, 4);
+    pMsg->WriteBytes(&Reason, 1);
 }

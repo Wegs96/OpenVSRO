@@ -72,6 +72,7 @@
 #include "SR_GameServer/GSkillObject.h"
 #include "SR_GameServer/BattleArenaInfoFlag.h"    // IBindingOptionOP
 #include "BSLib/DB/Database.h"
+#include "SR_GameServer/GObjNPCNPC.h"             // CGObjNPCNPC::m_vecTalkMenu
 
 // GObjCharMsg.cpp: the message slots of CGObjChar (376 .. 385; 0x4B0D70 .. 0x4B22A2, with the
 // chat text reader sub_4B16A0), the scheduler callbacks the constructor registers (0x4AC6B0 ..
@@ -633,7 +634,7 @@ void CGObjChar::OnRelationNotify(CGObjChar* pChar, DWORD dwFlags)
         // BUG(GS-490): a player returns here, so bit 0 (the position) is never sent for it.
         if (pChar->IsPC() == 1)
             return;
-        if (pChar->IsCOS() == 1 && GObjCOS_GetOwner(pChar) != this)
+        if (pChar->IsCOS() == 1 && static_cast<CGObjCOS*>(pChar)->GetOwner() != this)
             return;
         CMsg* pMsg = AllocMsgForPeer(0x3057);
         DWORD dwGameID = pChar->m_dwGameID;
@@ -806,8 +807,8 @@ void CGObjChar::SetMotionState(BYTE byState, BYTE byNext, float fTime)
     if (IsPC())
     {
         float fValue = (byState == 4) ? 8.0f : 0.8f;
-        ParamKeeper_SetEntry(25, &m_Param, 0, (void*)2, fValue);
-        ParamKeeper_SetEntry(26, &m_Param, 0, (void*)2, fValue);
+        m_Param.Set(25, 0, 2, fValue);
+        m_Param.Set(26, 0, 2, fValue);
     }
     if (byNext != 0xFF && fTime > 0.0f)
     {
@@ -958,8 +959,8 @@ void CGObjChar::UpdateSpeed()
     BOOL bRiding;
     if (IsPC() && IsRiding())
     {
-        // Riding: the speeds of the ridden object (+0x1D18 of the player), not sent.
-        CGObjChar* pRide = GObjPC_GetRide(this);
+        // Riding: the speeds of the ridden object (the player's m_COSManager), not sent.
+        CGObjChar* pRide = static_cast<CGObjPC*>(this)->m_COSManager.GetRide();
         bRiding = TRUE;
         if (!pRide)
         {
@@ -1080,13 +1081,13 @@ BOOL CGObjChar::UpdateHwanLevel(DWORD dwArg1)
 
 void CGObjChar::SetRecordHwanLevel(BYTE byLevel)
 {
-    CGameReferenceData* pRefData = g_pGameReferenceData;
+    CReferenceData* pRefData = g_pGameReferenceData;
     if (!pRefData)
     {
         BSAssertFail();
         pRefData = g_pGameReferenceData;
     }
-    if (m_byHwanLevel > GameReferenceData_GetHwanLevelCount(pRefData))
+    if (m_byHwanLevel > pRefData->GetHwanLevelCount())
         BSAssertFail();
     std::string strQuery;
     CInstancePC* pRecord = (CInstancePC*)m_pRecord;
@@ -1110,15 +1111,15 @@ void CGObjChar::ApplyHwanBonus(DWORD dwKind, float fValue)
     if (dwKind == HWAN_BONUS_DAMAGE)
     {
         float fNegative = -fValue;
-        ParamKeeper_SetEntry(174, &m_Param, 2, (void*)3, fNegative);
-        ParamKeeper_SetEntry(175, &m_Param, 2, (void*)3, fNegative);
-        ParamKeeper_SetEntry(176, &m_Param, 2, (void*)3, fNegative);
-        ParamKeeper_SetEntry(177, &m_Param, 2, (void*)3, fNegative);
+        m_Param.Set(174, 2, 3, fNegative);
+        m_Param.Set(175, 2, 3, fNegative);
+        m_Param.Set(176, 2, 3, fNegative);
+        m_Param.Set(177, 2, 3, fNegative);
     }
     else if (dwKind == HWAN_BONUS_SPEED)
     {
-        ParamKeeper_SetEntry(23, &m_Param, 3, (void*)0, fValue);
-        ParamKeeper_SetEntry(24, &m_Param, 3, (void*)0, fValue);
+        m_Param.Set(23, 3, 0, fValue);
+        m_Param.Set(24, 3, 0, fValue);
     }
     UpdateSpeed();                                                      // sub_4AB030
 }
@@ -1127,15 +1128,15 @@ void CGObjChar::RemoveHwanBonus(DWORD dwKind)
 {
     if (dwKind == HWAN_BONUS_DAMAGE)
     {
-        ParamBlock_Remove(&m_Param, 174, 3);
-        ParamBlock_Remove(&m_Param, 175, 3);
-        ParamBlock_Remove(&m_Param, 176, 3);
-        ParamBlock_Remove(&m_Param, 177, 3);
+        m_Param.Remove(174, 3);
+        m_Param.Remove(175, 3);
+        m_Param.Remove(176, 3);
+        m_Param.Remove(177, 3);
     }
     else if (dwKind == HWAN_BONUS_SPEED)
     {
-        ParamKeeper_SetEntry(23, &m_Param, 3, (void*)0, 100.0f);
-        ParamKeeper_SetEntry(24, &m_Param, 3, (void*)0, 100.0f);
+        m_Param.Set(23, 3, 0, 100.0f);
+        m_Param.Set(24, 3, 0, 100.0f);
         UpdateSpeed();
     }
 }
@@ -1153,8 +1154,7 @@ BOOL CGObjChar::SetBodyMode(BYTE byArg1, BYTE byArg2, float fArg3, DWORD dwArg4)
             if (pLifeState[3] != 1)
             {
                 // Into the hwan mode: the bonuses of the level.
-                const std::vector<GOBJ_HWAN_BONUS>* pBonus = GameReferenceData_GetHwanBonus(
-                    GetSingleton_CGameReferenceData(), m_byHwanLevel);
+                const std::vector<GOBJ_HWAN_BONUS>* pBonus = GetSingleton_CGameReferenceData()->GetHwanBonus(m_byHwanLevel);
                 for (std::vector<GOBJ_HWAN_BONUS>::const_iterator it = pBonus->begin();
                      it != pBonus->end(); ++it)
                 {
@@ -1167,8 +1167,7 @@ BOOL CGObjChar::SetBodyMode(BYTE byArg1, BYTE byArg2, float fArg3, DWORD dwArg4)
             // Out of the hwan mode.
             if (!g_pGameReferenceData)
                 BSAssertFail();
-            const std::vector<GOBJ_HWAN_BONUS>* pBonus = GameReferenceData_GetHwanBonus(
-                g_pGameReferenceData, m_byHwanLevel);
+            const std::vector<GOBJ_HWAN_BONUS>* pBonus = g_pGameReferenceData->GetHwanBonus(m_byHwanLevel);
             for (std::vector<GOBJ_HWAN_BONUS>::const_iterator it = pBonus->begin();
                  it != pBonus->end(); ++it)
             {
@@ -1177,9 +1176,9 @@ BOOL CGObjChar::SetBodyMode(BYTE byArg1, BYTE byArg2, float fArg3, DWORD dwArg4)
         }
     }
     if (byMode == 1 && byFlag == 1)
-        ParamKeeper_SetEntry(189, &m_Param, 0, (void*)3, 0.3f);
+        m_Param.Set(189, 0, 3, 0.3f);
     if (m_pLifeState[5] == 1 && byFlag != 1)
-        ParamBlock_Remove(&m_Param, 189, 3);
+        m_Param.Remove(189, 3);
     pLifeState = m_pLifeState;
     if (byMode != pLifeState[3] || pLifeState[5] != byFlag)
     {
@@ -1442,17 +1441,6 @@ CGChestOP            g_ChestOP;                 // 0xC66AD0 vftable 0xAECA84
 CGGuildChestOP       g_GuildChestOP;            // 0xC66ADC vftable 0xAECB3C
 CGMagicCubeStorageOP g_MagicCubeStorageOP;      // 0xC66AE8 vftable 0xAECBF4
 
-// Rewrite helpers (GParamKeeper.h): the slots 314 / 334 for GStorageOPPool.h.
-void GObjChar_UpdateSpeed(CGObjChar* pChar)
-{
-    pChar->UpdateSpeed();
-}
-
-void GObjChar_SendCharStats(CGObjChar* pChar)
-{
-    pChar->SendCharStats();
-}
-
 CGStorageOP* CGStorageOP::GetByType(int nType)
 {
     switch (nType)
@@ -1484,8 +1472,8 @@ BOOL CGObjChar::IsSelfOrOwnCOS(CGObjChar* pObj)
     if (this == pObj)
         return TRUE;
     if (IsPC() && pObj->IsCOS())
-        return GObjCOS_GetOwner(pObj) == this;
-    if (IsCOS() && pObj->IsPC() && GObjCOS_GetOwner(this) == pObj)
+        return static_cast<CGObjCOS*>(pObj)->GetOwner() == this;
+    if (IsCOS() && pObj->IsPC() && static_cast<CGObjCOS*>(this)->GetOwner() == pObj)
         return TRUE;
     return FALSE;
 }
@@ -1511,13 +1499,13 @@ void CGObjChar::WriteAvailableInteractions(DWORD dwArg1, CMsg* pMsg)
         if (IsFirstTalkMenuEnable())
         {
             // The talk menu items of the NPC (+0x1D24, 12-byte entries).
-            std::vector<GOBJ_TALK_MENU_ITEM>& vecMenu = GObjNPC_GetTalkMenu(this);
+            std::vector<GOBJ_TALK_MENU_ITEM>& vecMenu = static_cast<CGObjNPCNPC*>(this)->m_vecTalkMenu;
             DWORD dwCount = (DWORD)vecMenu.size();
             // sub_4F0420
             static_cast<CGObjPC*>(pPC)->ShowTalkMenu(dwCount, &vecMenu.at(0));
         }
         RaiseEvent2(11, 0, pPC);
-        GObjNPC_Slot400(this, pPC);
+        static_cast<CGObjNPCNPC*>(this)->OnTalkStart(pPC);    // slot 400
     }
     WriteVitalInfo(1, pMsg);
     BYTE byCount = (BYTE)m_setInteractionPerGObj.size();
@@ -1563,8 +1551,7 @@ int CGObjChar::ForceDropItem(DWORD dwArg1, DWORD dwArg2, DWORD dwArg3, DWORD dwA
         std::string strCodeName(pszCodeName, strlen(pszCodeName));
         if (!g_pGameReferenceData)
             BSAssertFail();
-        pRef = (const RefObjCommon*)GameReferenceData_FindObjByCodeName(g_pGameReferenceData,
-                                                                        strCodeName);
+        pRef = (const RefObjCommon*)g_pGameReferenceData->FindObjByCodeName(strCodeName);
     }
     if (!pRef)
         return 0;
@@ -2049,11 +2036,11 @@ BOOL CGObjChar::CanPickItem(DWORD dwItemID, WORD* pwResult, float fRange, CGObj*
         // A quest item: slot 81 event 15 decides for the player (a pet: its owner).
         if (IsPet() == 1)
         {
-            CGObjChar* pOwner = GObjCOS_GetOwner(this);
+            CGObjChar* pOwner = static_cast<CGObjCOS*>(this)->GetOwner();
             if (!pOwner)
                 return FALSE;
             pOwner->RaiseEvent2(15, 0, *ppItem);
-            if (!GObjCOS_GetOwner(this)->m_dwEventResult)
+            if (!static_cast<CGObjCOS*>(this)->GetOwner()->m_dwEventResult)
             {
                 *pwResult = 0x1874;
                 return FALSE;
@@ -2123,7 +2110,7 @@ BOOL CGObjChar::CanPickItem(DWORD dwItemID, WORD* pwResult, float fRange, CGObj*
             *pwResult = 0x1899;
             return FALSE;
         }
-        pPicker = GObjCOS_GetOwner(this);
+        pPicker = static_cast<CGObjCOS*>(this)->GetOwner();
         if (!pPicker)
             return FALSE;
         DWORD dwJID = pPicker->GetJID();
@@ -2237,14 +2224,13 @@ void CGObjChar::OnSchedule600s()
 }
 
 // ---------------------------------------------------------------------------------------------
-// sub_4AC7D0 (reference data in edx, level pushed; CGObjChar::vf198): the bonuses of a hwan level
-// (the vector +0x8CC); a level beyond it asserts and gives NULL.
+// sub_4AC7D0 (CGObjChar::vf198): the bonuses of a hwan level (m_vecHWANLevel); a level beyond it
+// asserts and gives NULL.
 
-const std::vector<GOBJ_HWAN_BONUS>* GameReferenceData_GetHwanBonus(CGameReferenceData* pRef,
-                                                                   BYTE byLevel)
+const std::vector<GOBJ_HWAN_BONUS>* CReferenceData::GetHwanBonus(BYTE byLevel)
 {
     const std::vector<const std::vector<GOBJ_HWAN_BONUS>*>& vec =
-        *(const std::vector<const std::vector<GOBJ_HWAN_BONUS>*>*)((BYTE*)pRef + 0x8CC);
+        reinterpret_cast<const std::vector<const std::vector<GOBJ_HWAN_BONUS>*>&>(m_vecHWANLevel);
     if (byLevel >= vec.size())
     {
         BSAssertFail();
@@ -2305,11 +2291,6 @@ BYTE CGObjChar::GetMobRarity()
 // (moved from GObjPC_2.h: the class is incomplete there)
 // The skill block (CGObjChar +0xA30) +0x1E8: the object that forces the target of a character
 // (+0x18 -> +0x28: the game ID of the target), NULL without one.
-void* CGObjChar::GetForcedTarget()
-{
-    return *(void**)((BYTE*)this + 0xC18);
-}
-
 // (moved from GObjRelationMgr.h: the class is incomplete there)
 // +0x88: the position of the object (GOBJ_PLACE + 0x0C, GS4).
 const Vector3* CGObjChar::GetPlacePos()

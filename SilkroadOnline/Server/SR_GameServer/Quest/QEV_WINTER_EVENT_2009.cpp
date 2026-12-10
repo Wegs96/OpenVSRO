@@ -13,7 +13,7 @@
 #include <set>
 #include <string.h>
 
-#include "SR_GameServer/GameExtern.h"           // GameReferenceData_FindObjByCodeName
+#include "SR_GameServer/GameExtern.h"           // CReferenceData::FindObjByCodeName
 #include "SR_GameServer/GameServerExtern.h"     // g_pGameReferenceData
 #include <stdlib.h>
 #include "BSLib/BSDebug.h"
@@ -28,7 +28,7 @@
 #include "SR_GameServer/EventArg.h"               // CGameWorldMgr::SpawnMonster
 #include "SR_GameServer/GEventDaemon.h"           // CEventDaemonMgr::GenerateEventDaemon
 #include "SR_GameServer/GObjMob.h"                // GetSingleton_CEventDaemonMgr
-#include "SR_GameServer/GObjPCProvidedB.h"        // DateTime_GetCurrent
+#include "SR_GameServer/GObjPCProvidedB.h"        // GS_DATETIME::GetCurrent
 #include "SR_GameServer/Object/GObjPC_MsgHandler_SpecialCommand.h"  // ED_Job
 #include "SR_ShardManager/PackedDateTime.h"       // PackedDateTime_GetLocal (game server copy 0x4F9320)
 
@@ -171,7 +171,7 @@ extern std::set<DWORD> g_setQuestIDD74;
 namespace
 {
 // The ID list of the reference object of the code name in the map (the string copy, the hash
-// lookup GameReferenceData_FindObjByCodeName asserted on a NULL reference data, then find);
+// lookup CReferenceData::FindObjByCodeName asserted on a NULL reference data, then find);
 // NULL without the object or its entry.
 std::vector<DWORD>* FindRefObjIDs(RefObjQuestIDMap& map, const char* pszCodeName)
 {
@@ -179,7 +179,7 @@ std::vector<DWORD>* FindRefObjIDs(RefObjQuestIDMap& map, const char* pszCodeName
     strCodeName.assign(pszCodeName, strlen(pszCodeName));
     if (!g_pGameReferenceData)
         BSAssertFail();
-    const BYTE* pRefObj = GameReferenceData_FindObjByCodeName(g_pGameReferenceData, strCodeName);
+    const BYTE* pRefObj = g_pGameReferenceData->FindObjByCodeName(strCodeName);
     if (!pRefObj)
         return NULL;
     RefObjQuestIDMap::iterator it = map.find(*(const DWORD*)(pRefObj + 0x08));
@@ -654,7 +654,7 @@ int CQEV_WINTER_EVENT_2009::SetupConfig()
         std::string strMob("MOB_EV_WINTER_SNOWMAN");
         if (!g_pGameReferenceData)
             BSAssertFail();
-        pRefMob = GameReferenceData_FindObjByCodeName(g_pGameReferenceData, strMob);
+        pRefMob = g_pGameReferenceData->FindObjByCodeName(strMob);
     }
     if (!pRefMob)
     {
@@ -1017,7 +1017,7 @@ void CQEV_PANDORA_BOX_100LV::SetupLevelMonsters()
         std::string strMob(s_aPandoraLevelMob[i].pszMob);
         if (!g_pGameReferenceData)
             BSAssertFail();
-        const BYTE* pRefObj = GameReferenceData_FindObjByCodeName(g_pGameReferenceData, strMob);
+        const BYTE* pRefObj = g_pGameReferenceData->FindObjByCodeName(strMob);
         DWORD dwRefObjID = *(const DWORD*)(pRefObj + 0x08);
         m_mapLevelMob.insert(std::map<int, DWORD>::value_type(s_aPandoraLevelMob[i].nLevel,
                                                               dwRefObjID));
@@ -1071,7 +1071,7 @@ IGObj* CQEV_PANDORA_BOX_100LV::SpawnPandoraBox(GOBJ_ENTRY_POINT* pPos, IGObj* pP
         std::string strMob("MOB_EVENT_PANDORA");
         if (!g_pGameReferenceData)
             BSAssertFail();
-        pRefObj = GameReferenceData_FindObjByCodeName(g_pGameReferenceData, strMob);
+        pRefObj = g_pGameReferenceData->FindObjByCodeName(strMob);
     }
     if (!pRefObj)
         return NULL;
@@ -1094,7 +1094,7 @@ IGObj* CQEV_PANDORA_BOX_100LV::SpawnPandoraBox(GOBJ_ENTRY_POINT* pPos, IGObj* pP
 int CQEV_PANDORA_BOX_100LV::OnUseBox(IGObj* pPlayer, GOBJ_ENTRY_POINT* pPos)
 {
     GS_DATETIME now;
-    DateTime_GetCurrent(&now);
+    now.GetCurrent();
     DWORD dwPackedTime = 0;
     PackedDateTime_GetLocal(&dwPackedTime);
     IGObj* pBox = SpawnPandoraBox(pPos, pPlayer);
@@ -1207,19 +1207,18 @@ int CQEV_GUILD_SUPPORT::SetupConfig()
 // sQuestReward's destructor (C140 porter)
 
 // sub_871CF0 (__stdcall; from the asm): the items of both maps freed (each sQuestRewardItem, and
-// each sQuestRewardGroupItem of every group vector; the vectors themselves are not freed), both
-// trees emptied, then the members (the maps, the string).
-// BUG(GS-4010): each free loop runs only when its map is empty (the asm tests the size with jnz
-// past the loop): the reward items and group items always leak.
+// each sQuestRewardGroupItem and the vector of every group), both trees emptied, then the
+// members (the maps, the string). The asm runs each free loop only when its map is empty (the
+// size tested with jnz past the loop) and never frees the vectors, so all of them leak there.
 sQuestReward::~sQuestReward()
 {
-    if (m_mapItem.empty())
+    if (!m_mapItem.empty())
     {
         for (ItemMap::iterator it = m_mapItem.begin(); it != m_mapItem.end(); ++it)
             delete it->second;
     }
     m_mapItem.clear();
-    if (m_mapGroup.empty())
+    if (!m_mapGroup.empty())
     {
         for (GroupMap::iterator it = m_mapGroup.begin(); it != m_mapGroup.end(); ++it)
         {
@@ -1227,6 +1226,7 @@ sQuestReward::~sQuestReward()
             for (std::vector<sQuestRewardGroupItem*>::iterator v = pGroup->begin();
                  v != pGroup->end(); ++v)
                 delete *v;
+            delete pGroup;
         }
     }
     m_mapGroup.clear();

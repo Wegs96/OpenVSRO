@@ -19,7 +19,7 @@
 #include "BSNet/NetEngineLog.h"             // NetEngineLog
 #include "ServerCommon/RefDataMisc.h"       // RefTID_Is_3_1_13_4
 #include "ServerCommon/GameReferenceData.h" // GetSingleton_CGameReferenceData,
-                                            // GameReferenceData_FindObjByCodeName
+                                            // CReferenceData::FindObjByCodeName
 
 // RefItemDrop.cpp: the game server's part of ServerCommon\RefItemDrop.cpp of the original
 // (0x71B880 .. 0x7300F0 of SR_GameServer): the draws from the drop class entries, the magic
@@ -98,11 +98,14 @@ const RefDropItemAssign* RefDropClassSlot::PickItem(int nCountry, int nClass, in
     RefDropClassEntry* pEntry = &vecEntry.at(nClass);
     if (!pEntry->mapProb.size())
     {
-        if (bFallback != 1 || nClass <= 0)
+        // A step of 0 is no fall-back and the walk stops before the index goes below 0 (the
+        // original never ends with step 0 and throws from at() below 0).
+        if (bFallback != 1 || nClass <= 0 || !b30)
             return NULL;
-        // BUG(GS-2290): the index can step below 0 (at() throws); a step of 0 never ends.
         while (nClass > 0)
         {
+            if (nClass < (int)b30)
+                break;
             nClass -= b30;
             if (vecEntry.at(nClass).mapProb.size())
             {
@@ -679,9 +682,9 @@ void CRefDropData::AddRndItemDrops(RefMagicOptTables* pTables, CDBTable* pItemTa
         std::vector<BYTE> vecIndex(vecGroup.size(), 0);
         for (unsigned int i = 0; i < vecGroup.size(); ++i)
             vecIndex.at(i) = (BYTE)i;
-        // BUG(GS-3130): the draws repeat until nLeft items passed SelectRatio: rows that never
-        // pass loop forever, and a b20 entry divides by zero once every row was drawn.
-        while (nLeft > 0)
+        // The draws repeat until nLeft items passed SelectRatio (a row of ratio 0 passes only
+        // on a draw of 0); a b20 entry stops once every row was drawn.
+        while (nLeft > 0 && !vecIndex.empty())
         {
             unsigned int nPick = (DWORD)abs(rand()) % (DWORD)vecIndex.size();
             unsigned int nRow = vecIndex.at(nPick);
@@ -834,8 +837,7 @@ void ItemDrop_AddReturnScroll(CDBTable* pTable, CDBRecordList* pList)
     const BYTE* pRef;
     {
         std::string strCodeName("ITEM_ETC_SCROLL_RETURN_02");
-        pRef = GameReferenceData_FindObjByCodeName(GetSingleton_CGameReferenceData(),
-                                                    strCodeName);
+        pRef = GetSingleton_CGameReferenceData()->FindObjByCodeName(strCodeName);
     }
     if (!pRef)
         return;
@@ -922,10 +924,12 @@ void CRefDropData::AddCustomizingDrop(CDBRecordList* pList, const RefObjChar* pM
                     dwValue = pLevel->pDesc->Random();
                 RefItemDrop_SetMagicOption(pItem, bySlot, wID, dwValue);
             }
-            // BUG(GS-3132): the item of a Rarity 8 monster without MATTR_NOT_REPARABLE is
-            // neither kept nor freed (the record leaks).
+            // The item of a Rarity 8 monster without MATTR_NOT_REPARABLE is not kept: its record
+            // goes back to the item table.
             if (pMonster->Rarity != 8 || bRaised)
                 pList->push_back(pItem);
+            else
+                pItemTable->FreeRecord(pItem);
         }
         return;
     }
@@ -947,8 +951,7 @@ void CRefDropData::AddCustomizingDrop(CDBRecordList* pList, const RefObjChar* pM
         for (int n = nCount; n > 0; --n)
         {
             int nRecipe = rand() % 4;
-            const RefObjCommon* pObj = (const RefObjCommon*)GameReferenceData_FindObjByCodeName(
-                GetSingleton_CGameReferenceData(), std::string(astrRecipe[nRecipe].c_str()));
+            const RefObjCommon* pObj = (const RefObjCommon*)GetSingleton_CGameReferenceData()->FindObjByCodeName(std::string(astrRecipe[nRecipe].c_str()));
             if (pObj)
                 pList->push_back(RefItemDrop_NewItem(pItemTable, pObj));
         }
@@ -1022,9 +1025,8 @@ void CRefDropData::AddUniqueDrops(CDBTable* pItemTable, CDBRecordList* pList,
         nCount = abs(rand()) % 31 + 50;
     RefMagicOptGroupByName* pGroup =
         pTables->FindMagicOptByCodeName(std::string("MATTR_NOT_REPARABLE"));
-    // BUG(GS-3133): a reference data without MATTR_NOT_REPARABLE crashes here (the level lookup
-    // reads the NULL group).
-    const RefMagicOptLevel* pLevel = MagOptEachLevel_FindByID(pGroup, 1);
+    // Without MATTR_NOT_REPARABLE in the reference data the items get no option.
+    const RefMagicOptLevel* pLevel = pGroup ? MagOptEachLevel_FindByID(pGroup, 1) : NULL;
     for (int i = 0; i < nCount; ++i)
     {
         CInstanceItem* pItem = CreateEquipItem(pItemTable, pTables, dwLevel, nCountry, &pRef);
@@ -1357,9 +1359,10 @@ BOOL __stdcall AddMagicOptions(const RefObjItem* pRefItem, CInstanceItem* pItem,
             continue;
         if (pLevel->pDesc->m_dwCode == 'nrep')
         {
-            // BUG(GS-1670): the slot is retried; with given parameters the same 'pern' entry is
-            // read again and the loop never ends.
-            --i;
+            // A random slot is retried; a given parameter is skipped (the original retries it too,
+            // reads the same 'pern' entry again and never ends).
+            if (!bFromBlock)
+                --i;
             continue;
         }
         if (!pLevel->CountApplicableParams(pRefItem))

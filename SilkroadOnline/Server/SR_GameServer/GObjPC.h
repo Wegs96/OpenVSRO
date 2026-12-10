@@ -9,7 +9,8 @@
 #include "BSLib/ChunkAllocator.h"
 #include "SR_GameServer/InstanceItem.h"
 #include "SR_GameServer/PCClientConfig.h"
-#include "SR_GameServer/TJ_PenaltyKeeper.h"
+#include "SR_GameServer/CoolTime.h"
+#include "SR_GameServer/TimedJob.h"
 #include "SR_GameServer/GObjChar.h"
 #include "SR_GameServer/GObjPC_COSManager.h"
 #include "SR_GameServer/GObjPC_QuestManager.h"
@@ -18,15 +19,13 @@
 #include "SR_GameServer/OpenMarketAgent.h"          // COpenMarketAgent (+0x21DC)
 #include "SR_GameServer/PotionRecovery.h"
 #include "SR_GameServer/GItemExpendable.h"
-#include "SR_GameServer/TJ_CharParamKeeper.h"
+#include "SR_GameServer/TimedJobManagerForPC.h"
 #include "SR_GameServer/WhisperManager.h"
 #include <string>
 #include "SR_GameServer/CollectionBook.h"
-#include "SR_GameServer/QuestGameServer.h"         // CGObjPC_SpotManager (+0x1DE8)
+#include "SR_GameServer/GObjPC_SpotManager.h"      // CGObjPC_SpotManager (+0x1DE8)
 
 class AlchemyMeritOp;
-
-class CPCInventory;
 
 class CCmdSrcNet;
 
@@ -86,8 +85,7 @@ struct RefGachaItemSetRow;
 
 // The trijob block of a player (+0x1FB4, 0x0C; its class name is not known; ctor sub_60D940
 // (block in eax), dtor sub_60D950 (block in esi)): the owner, the CInstanceCharTrijob record and
-// the CInstanceCharTrijobSafeTrade record (AQTrijob.h). The TrijobBlock_* placeholders of later
-// chunks (GObj.h, LogBuilder.h, GObjCombat.h, ...) take its address.
+// the CInstanceCharTrijobSafeTrade record (AQTrijob.h).
 class CInstanceCharTrijob;
 
 class CInstanceCharTrijobSafeTrade;
@@ -95,68 +93,64 @@ class CInstanceCharTrijobSafeTrade;
 struct PC_TRIJOB_BLOCK
 {
     PC_TRIJOB_BLOCK();                          // sub_60D940
-    // sub_60D950: Release (al: its leftover).
+    // sub_60D950: Release.
     ~PC_TRIJOB_BLOCK();
 
-    // sub_60D960 (block in esi; CGObjPC::vf214, the dtor): both records go back to their owner
-    // tables (logged "Cant't find OwnerTable to delete(Trijob / SafeTrade is not NULL)!" without
-    // one), the three members NULL. al: a leftover; the callers ignore it.
+    // sub_60D960 (CGObjPC::vf214, the dtor): both records go back to their owner tables (logged
+    // "Cant't find OwnerTable to delete(Trijob / SafeTrade is not NULL)!" without one), the three
+    // members NULL.
     void Release();
-    // sub_60D9D0 (block in esi; owner, trijob record, safe trade record pushed; CGObjPC::vf212):
-    // each member asserted NULL, then set. Returns 1.
+    // sub_60D9D0 (CGObjPC::vf212): each member asserted NULL, then set. Returns 1.
     BOOL Init(CGObjPC* pOwner, CDBRecord* pTrijob, CDBRecord* pSafeTrade);
-    // sub_60E1E0 (block in esi; CGObjPC::OnTrijobRewardReq): the Reward of the trijob record
+    // sub_60E1E0 (CGObjPC::OnTrijobRewardReq): the Reward of the trijob record
     // (asserted to exist).
     int GetReward();
-    // sub_60E200 (block in esi; CGObjPC::OnTrijobRewardReq): the Reward set to 0 (update group 4).
-    // eax: the record; the caller ignores it.
+    // sub_60E200 (CGObjPC::OnTrijobRewardReq): the Reward set to 0 (update group 4).
     void ClearReward();
-    // sub_60E370 (block in edi, stream in ebx, mode pushed; CGObjPC::WriteStateToStream): the job
-    // type and level; with mode 1 also the exp, contribution and reward. eax: the stream.
+    // sub_60E370 (CGObjPC::WriteStateToStream): the job type and level; with mode 1 also the exp,
+    // contribution and reward.
     void WriteToStream(CByteStream* pStream, int nMode);
-    // sub_60E040 (block in esi; CDataDrivenGameWorld::GetEntryPoint, CAssociationReputationMgr::
+    // sub_60E040 (CDataDrivenGameWorld::GetEntryPoint, CAssociationReputationMgr::
     // RemoveTempleUser): the JobType of the trijob record (asserted; 0 none, 1 trader, 2 thief,
     // 3 hunter).
     BYTE GetJobType();
-    // sub_60E0A0 (__stdcall block, offset; chunk 66): the Contribution of the trijob record
+    // sub_60E0A0 (chunk 66): the Contribution of the trijob record
     // (asserted) plus nOffset in 64 bits: 0 or less stores 0; above 2000000000 the CLAMP log
     // (TrijobMgr.cpp line 306) and the offset is added a second time; the result is the sum
     // when it is above the old value, else the old value capped at 2000000000 (update group 2).
-    // eax: the record; the callers ignore it.
     void AddContribution(int nOffset);
-    // sub_60E240 (block in ecx, list in edx; CGObjPC::CollectUpdateQueries 0x400): with a
+    // sub_60E240 (CGObjPC::CollectUpdateQueries 0x400): with a
     // trijob record (and for a trader the safe trade record) the update statements of the
     // records (CDBRecord::BuildUpdate -1) go to the list when they are not empty.
     void CollectUpdateQueries(std::list<std::string>* pList);
-    // sub_60E3D0 (block in eax; the state 0x34D5): the AbleCount of the safe trade record
+    // sub_60E3D0 (the state 0x34D5): the AbleCount of the safe trade record
     // (asserted) for a trader, 0 otherwise; the trijob record is asserted.
     int GetSafeTradeAbleCount();
-    // sub_60E400 (block in eax): for a trader the AbleCount of the safe trade record (asserted)
+    // sub_60E400: for a trader the AbleCount of the safe trade record (asserted)
     // becomes 0 (update group 2); the trijob record is asserted.
     void ClearSafeTradeAbleCount();
-    // Chunk 108 (block in eax unless noted):
-    // sub_60DD90 (amount pushed; CGObjPC::GainTrijobExp): the job exp (a level up below level 7,
-    // the contribution for a thief / hunter, _LogChar 90 / 91). al: 1, 0 for a loss at exp 0.
+    // Chunk 108:
+    // sub_60DD90 (CGObjPC::GainTrijobExp): the job exp (a level up below level 7,
+    // the contribution for a thief / hunter, _LogChar 90 / 91). 1, 0 for a loss at exp 0.
     BYTE AddExp(int nAmount);                                               // 0x60DD90
-    // sub_60E890 (block in esi): the safe trade check of a trader: 1, 65 (the able count is used
+    // sub_60E890: the safe trade check of a trader: 1, 65 (the able count is used
     // up) or 0x482D (no safe trade here).
     WORD CheckSafeTrade();                                                  // 0x60E890
-    // sub_60E800 (NPC in edi; the end of a talk): a trader at an NPC with interaction 12 starts or
+    // sub_60E800 (the end of a talk): a trader at an NPC with interaction 12 starts or
     // ends the safe trade (CheckSafeTrade, the state 0x50 / 0x41 / 0x40), then BackupData.
     void OnTalkEnd(CGObj* pNPC);                                            // 0x60E800
-    // Chunk 80 (block in esi unless noted; the trijob record asserted):
-    // sub_60DA10 (string in edi): "None" / "Trader" / "Robber" / "Hunter" by the JobType,
+    // Chunk 80 (the trijob record asserted):
+    // sub_60DA10: "None" / "Trader" / "Robber" / "Hunter" by the JobType,
     // "UNKNOWN" for another value.
     void GetJobTypeName(std::string& strName);                              // 0x60DA10
-    // sub_60DAC0 (type in bl; level, exp pushed): asserts a job already set and a type above 3,
-    // then JobType (update group 3), Level and Exp (group 2) of the trijob record. eax: the
-    // record; the callers ignore it.
+    // sub_60DAC0: asserts a job already set and a type above 3, then JobType (update group 3),
+    // Level and Exp (group 2) of the trijob record.
     void SetJob(BYTE byType, BYTE byLevel, int nExp);                       // 0x60DAC0
-    // sub_60DA90 (exp in eax, type in dl, level in cl, safe trade record in edi, block pushed):
-    // SetJob, a type other than 1 (trader) asserted, then the safe trade record is kept.
+    // sub_60DA90: SetJob, a type other than 1 (trader) asserted, then the safe trade record is
+    // kept.
     void SetTraderJob(BYTE byType, BYTE byLevel, int nExp,
                       CInstanceCharTrijobSafeTrade* pSafeTrade);            // 0x60DA90
-    // sub_60DB70 (__stdcall block): "NickName: %s, JobType: %s, Lvl: %d, Exp: %d,
+    // sub_60DB70: "NickName: %s, JobType: %s, Lvl: %d, Exp: %d,
     // Contribution: %d" to the _LogChar of the owner (operation 94), then JobType 0, Level 1,
     // Exp 0, Contribution 0, Reward 0 (groups 3 / 2 / 2 / 2 / 4) and the safe trade record back
     // to its table (logged without one).
@@ -166,27 +160,24 @@ struct PC_TRIJOB_BLOCK
     int GetExp();                                                           // 0x60E080
     // Chunk 86: the safe trade record of a trader (the trijob record asserted; for another job
     // type or without the safe trade record "I'm Not Trader, My JID is %d !!!" is logged).
-    // sub_60E4D0 (block in eax; the state 0x34D5, the trade checks): the low byte of Status;
+    // sub_60E4D0 (the state 0x34D5, the trade checks): the low byte of Status;
     // 0 when not a trader.
     BYTE GetSafeTradeStatus();                                              // 0x60E4D0
-    // sub_60E520 (block in eax, status pushed; formerly TrijobBlock_SetTraderValue20): Status
-    // (update group 2). al: a leftover (ignored).
+    // sub_60E520: Status (update group 2).
     void SetSafeTradeStatus(BYTE byStatus);                                 // 0x60E520
-    // sub_60E5A0 (block in eax, out in edi): LastSafeTrade; the local time when not a trader.
-    // eax: pOut.
+    // sub_60E5A0: LastSafeTrade into pOut (the local time when not a trader); pOut.
     TIMESTAMP_STRUCT* GetLastSafeTrade(TIMESTAMP_STRUCT* pOut);             // 0x60E5A0
-    // sub_60E630 (block in eax, time in edi): LastSafeTrade (update group 3).
+    // sub_60E630: LastSafeTrade (update group 3).
     void SetLastSafeTrade(const TIMESTAMP_STRUCT* pTime);                   // 0x60E630
-    // sub_60E450 (block in eax; no caller in the binary): for a trader (the safe trade record
+    // sub_60E450 (no caller in the binary): for a trader (the safe trade record
     // asserted) AbleCount becomes TRADE_SAFETY_NUM, or AbleCount + 1 when the setting is
     // above it: 1. 0 for another job type or without the setting.
     int UpdateSafeTradeAbleCount();                                         // 0x60E450
-    // sub_60E690 (object in eax; block, packet pushed; formerly TrijobBlock_Sub60E690; the
-    // select answer of CGObjPC sub_52B040): a NULL object asserts; for an NPC (slot 9) with the
+    // sub_60E690 (the select answer of CGObjPC sub_52B040): a NULL object asserts; for an NPC (slot 9) with the
     // interaction 12 and a trader block: TRADE_SAFETY_OPTION (0xFF without the setting) as
     // BYTE; with option 0 a LastSafeTrade of another day clears AbleCount, becomes today
     // 00:00:00 (the fraction stays) and the owner backs up (slot 157: 0x400, 0); then
-    // TRADE_SAFETY_NUM (0 without) and AbleCount as BYTEs. al: a leftover (ignored).
+    // TRADE_SAFETY_NUM (0 without) and AbleCount as BYTEs.
     void WriteSafeTradeState(CGObjChar* pTarget, CMsg* pMsg);               // 0x60E690
 
     CGObjPC*                        m_pOwner;       // +00
@@ -221,12 +212,12 @@ struct PC_BLOCK_22C0
     // records go back to table 0x37. FALSE for a NULL record or a theme that cannot be made.
     BOOL Load(std::list<CDBRecord*>* pList);
     // sub_69E210 (block in eax; CGObjPC::vf214, the destructor): owner 0, every theme released
-    // (slot 0), the map emptied. eax: the map head, a leftover every caller ignores.
+    // (slot 0), the map emptied.
     void Release();
     // sub_69E530 (stream in eax; block, mode pushed; CGObjPC::vf294): mode 1 only (else an
     // assert): the theme count, then (theme ID, word index, bits) for every nonzero word of every
     // theme. A NULL theme or one without slot words is logged, asserted and disconnects the
-    // player (the stream stops there). eax: a leftover; the caller ignores it.
+    // player (the stream stops there).
     void WriteToStream(CByteStream* pStream, int nMode);
     // sub_69E790 (__stdcall block, code name; CGObjPC::RegisterCollectionBookItem): the item of the
     // code name into its theme (made when needed) unless its slot is set already, then
@@ -338,7 +329,7 @@ C_ASSERT(sizeof(PC_CHAT_LIMITER) == 0x14);
 // The look of another object a player takes (+0x21A0, 0x34): the reference object (NULL when
 // the player looks like himself), the fixed walk / run speeds (CGObjChar::UpdateSpeed reads
 // +04 / +08 / +0C) and nine DWORDs (item IDs; the nonzero ones
-// are written by PCTransform_Write).
+// are written by PC_TRANSFORM::Write).
 struct PC_TRANSFORM
 {
     RefObjCommon*   pRefObj;            // +00
@@ -348,6 +339,7 @@ struct PC_TRANSFORM
     float           fWalkSpeed;         // +08
     float           fRunSpeed;          // +0C
     DWORD           adwItem[9];         // +10
+    void Write(CByteStream* pStream) const;
 };
 
 C_ASSERT(sizeof(PC_TRANSFORM) == 0x34);
@@ -639,6 +631,19 @@ public:
     WORD StorageOp_GuildChestMoveItem(STORAGE_UPDATE* pUpdate);    // 0x5248A0 0x1D
     WORD StorageOp_PickItem(STORAGE_UPDATE* pUpdate);              // 0x526090 0x06 / 0x11
     WORD StorageOp_DropItem(STORAGE_UPDATE* pUpdate);              // 0x5264E0 0x07 / 0x12 / 0x17
+    // sub_4B29A0 (item in edi; player, update pushed; CGObjCOS_Pet::vf386, sub_526090;
+    // GParamKeeper.cpp): the item goes into the inventory (gold to the price block, slot 0xFE).
+    WORD PickItemIntoInventory(CGItem* pItem, STORAGE_UPDATE* pUpdate);
+    // sub_4B2AB0 (__stdcall; sub_5264E0; GParamKeeper.cpp): the item of slot +3 drops to the
+    // player's place.
+    WORD DropInventoryItem(STORAGE_UPDATE* pUpdate);
+    // RemoveParamKeeperItemEntry_2 (0x4E3860; item in eax, owner and mode pushed; GObjPC.cpp):
+    // the parameters of the item (and of its set) leave the player (mode 1 without the notice)
+    // and the skill block; a weapon resets the base values 33 .. 37 and the ranges, an armour
+    // its element pair (by the TypeID group), the speed of the equip set (23 / 24, 141: 1 / 9
+    // 20 / 80, 2 / 10 10 / 90, 3 / 11 and none 0 / 100; another type is asserted and logged) and
+    // calls slot 314; a shield clears 58 / 59.
+    void RemoveItemParamEntries(CGItem* pItem, int nMode);
     WORD StorageOp_BuySilkmallItem(STORAGE_UPDATE* pUpdate);       // 0x526610 0x18
     WORD StorageOp_BuyItem(STORAGE_UPDATE* pUpdate);               // 0x5266A0 0x08 / 0x13 / 0x2B
     WORD StorageOp_SellItem(STORAGE_UPDATE* pUpdate);              // 0x5267F0 0x09 / 0x14
@@ -664,15 +669,17 @@ public:
     // service set (the timed job manager of the player, slot 374) registers a timed job; 0
     // without one, 1 on success.
     // 0x49A390
-    int RegisterTimedJob(int nKind, DWORD dwRefID, DWORD dwEndTime, int nArg5, int nArg6, int nArg7,
+    int RegisterTimedJob(int nCategory, DWORD dwRefID, DWORD dwEndTime, int nArg5, int nArg6, int nArg7,
                          int nArg8, int nArg9, __int64 nItemID, int nArg12);
-    // sub_49A400 (player in esi, kind in bl): sub_656570 on the service set, 0 without one.
-    int HasServiceOfKind(BYTE byKind);                      // 0x49A400
-    // sub_49A430 (player in esi, value in ebx; CUsedItemLimit::vf07): GObjServiceSet_HasKind10 on
-    // the service set, 0 without one.
-    BOOL HasServiceKind10(int nValue);                      // 0x49A430
-    // sub_49A460 (player in esi; CUsedItemLimit::vf07): GObjServiceSet_FindKind5 found an entry.
-    BOOL HasServiceKind5(int nValue29, int nValue30);       // 0x49A460
+    // sub_49A400 (player in esi, category in bl): CTimedJobManager::HasJobOfCategory, 0 without
+    // a manager.
+    int HasTimedJobOfCategory(BYTE byCategory);             // 0x49A400
+    // sub_49A430 (player in esi, code in ebx; CUsedItemLimit::vf07):
+    // CTimedJobManager::HasCharParamJob, 0 without a manager.
+    BOOL HasCharParamJob(int nParamCode);                   // 0x49A430
+    // sub_49A460 (player in esi; CUsedItemLimit::vf07): CTimedJobManager::FindCompositeItemJob
+    // found a job.
+    BOOL HasCompositeItemJob(int nWorkKind, int nID);       // 0x49A460
     // sub_4AC8D0 (out in eax, player in ecx; sub_4AD4A0, sub_4B0490): the place +0x2284 of the
     // player (a copy of the place a structure is used from).
     GOBJ_PLACE* CopyPlace2284(GOBJ_PLACE* pOut);            // 0x4AC8D0
@@ -882,7 +889,7 @@ public:
     // (sub_4B8F50, 1 for a trade ID, 0 for none).
     void SetTradeID(DWORD dwTradeID);                       // 0x4EA0A0
     // CGObjCOS +0x1CD8 (also read through a player in sub_4A8200), the owner of a COS:
-    // GObjCOS_GetOwner (LogBuilder.h).
+    // CGObjCOS::GetOwner.
     // CGObjPC::vf424 / vf425 (0x4ED120 / 0x4ED160, GObjPC.h), the share slots of a player: 425
     // fills the share of the party for the event ID (TRUE: shared), 424 gets the next member index
     // of kind 0.
@@ -909,13 +916,13 @@ public:
     // asserted by the caller; Party.cpp): the transaction message 0x7030 (Transaction_NewMsg7C00
     // with the JID) {slot 5, the region and position of the place, the seconds of
     // ITEM_ETC_GUILD_RECALL's second parameter} to the shard manager. 1; 0 (asserted) without
-    // the message or the item. BUG(GS-2250): the message leaks without the item.
+    // the message or the item (the message is released).
     BOOL RequestGuildRecall();                              // 0x5B9E00
     // sub_5B9F70 (__thiscall, JID pushed; the call of a party member, the call user manager
     // asserted by the caller; Party.cpp, was CallUserMgr_Sub5B9F70): the transaction message
     // 0x751A {the JID, world and layer, a random start position of the world, 5} to the shard
-    // manager. 1; 0 (asserted) without the message, the world or a start position.
-    // BUG(GS-3333): the message leaks on those paths.
+    // manager. 1; 0 (asserted) without the message, the world or a start position (the
+    // message is released).
     BOOL RequestUserRecall(DWORD dwJID);                    // 0x5B9F70
     // sub_4EA590 (__thiscall): the player is the master of his guild
     // (CGuildCommon::IsMemberMaster),
@@ -936,9 +943,9 @@ public:
     // GS35: sub_4EA670 (player in eax): BYTE +0x98 of the guild (+4 of the guild member +0x1CBC),
     // 0 without a guild member.
     BYTE GetGuildMercenaryFlags();                          // 0x4EA670
-    // sub_4EA690 (player in eax): sub_4FDC70 of the COS manager (void there: the original returns
-    // what it leaves in eax, 0 here; no caller reads it).
-    int Sub4EA690();                                        // 0x4EA690
+    // sub_4EA690 (player in eax; CGuildManager::OnMercenaryAttrPaid): the COS manager's
+    // ApplyMercenaryGuildBonus (sub_4FDC70).
+    void ApplyMercenaryGuildBonus();                        // 0x4EA690
     // sub_4EACA0 (player in eax, amount in edi): the gold of a picked-up gold item.
     void AddGold(int nAmount);                              // 0x4EACA0
     // sub_4EAE70 (amount in eax, player in ecx): PKPenaltyPoint offset (0 .. 200000), the murder
@@ -1024,7 +1031,7 @@ public:
     // selects
     // the field: 0x20 the item, 0x40 the COS state byte, 0x80 the remaining seconds).
     // 0x4EFA00
-    int SendItemChange(CPCInventory* /*pInventory*/, BYTE bySlot, BYTE byMask, BYTE byValue,
+    int SendItemChange(CGStorage* /*pInventory*/, BYTE bySlot, BYTE byMask, BYTE byValue,
                        DWORD dwValue);
     // GS35 / GS36 (CGObjPC): the experience rate of the pets of a player is CGObjPC::m_fDropRate
     // (+0x2280); sub_4EFD10 (pet in eax, reference object in ebx, owner pushed): the pet becomes
@@ -1087,7 +1094,7 @@ public:
     BOOL RegisterCollectionBookItem(const char* pszCodeName); // 0x4F2A80
     // sub_4F2B10 (player in eax; GObjPC_TailHelpers.cpp): the days added to open market goods paid
     // with cash (0xA3 / 0xA4 / 0xA8 logs).
-    int GetService11Days();                                 // 0x4F2B10
+    int GetOpenMarketTicketDays();                          // 0x4F2B10
     // sub_4F2B50 (__stdcall): the teleport request 0x705A of a player (answer 0xB05A).
     void OnTeleportRequest(CMsg* pMsg);                     // 0x4F2B50
     // sub_506740 (__stdcall; CGObjPC::vf415): runs the stored request (kinds 3 .. 8); answers
@@ -1537,19 +1544,16 @@ public:
     int SelectObject(CGObjChar* pObj);                      // 0x52B040
     // sub_5C6080 (__thiscall on the player; sub_4DEF90): the player's entry in his guild forgets
     // the
-    // player (member +0x10). The caller ignores eax.
-    // sub_5C6080 (__thiscall on the player): the guild member leaves (sub_4DEF90; sub_5C62E0 before
-    // it is CGuild::GatherSkillPoints, GObjPC_Exp.h). Guild.cpp.
+    // player (member +0x10). sub_5C6080 (__thiscall on the player): the guild member leaves
+    // (sub_4DEF90; sub_5C62E0 before it is CGuild::GatherSkillPoints, GObjPC_Exp.h). Guild.cpp.
     void GuildSub5C6080();                                  // 0x5C6080
     // sub_5DEE80 (__thiscall on the player; sub_4DEF90): the player's entry in his camp forgets the
-    // player (member +0x38). The caller ignores eax.
-    // sub_5DEE80 (__thiscall on the player, after the training camp manager is asserted;
-    // TrainingCamp.cpp).
+    // player (member +0x38). sub_5DEE80 (__thiscall on the player, after the training camp manager
+    // is asserted; TrainingCamp.cpp).
     void TrainingCampSub5DEE80();                           // 0x5DEE80
-    void* GetBuffC1C();                                     // rewrite helper
     CInstancePC* GetPCRecord();                             // rewrite helper
-    CGStorage* GetStorage(DWORD dwOffset);                  // rewrite helper
-    void* GetTrijobBlock();                                 // rewrite helper
+    CGStorage* GetStorage(DWORD dwKind);                    // rewrite helper
+    PC_TRIJOB_BLOCK* GetTrijobBlock();                      // rewrite helper
     // sub_48B840 (player in esi): CGObjMobile::GetMoveAngle (defined in GObjMobile.cpp); the angle
     // goes to slot 172.
     float PrepareWorldEntry();                              // rewrite helper
@@ -1567,9 +1571,7 @@ public:
     BOOL FindGuildNPC(CMsg* pMsg, CGObjChar** ppNPC);       // rewrite helper
     void FinishTradeStep(CMsg* pMsg, WORD wAck, WORD wResult); // rewrite helper
     CFleaMarket* GetStall();                                // rewrite helper
-    void* GetTransformBuff();                               // rewrite helper
     CGuildCommon* Guild();                                  // rewrite helper
-    CPCInventory* Inventory();                              // rewrite helper
     BOOL IsInNoPartyWorld();                                // rewrite helper
     BOOL IsSlotUsable(int nSlot);                           // rewrite helper
     BOOL MenuAllowed();                                     // rewrite helper
@@ -1577,7 +1579,6 @@ public:
     void OnGuildNPCRequest(CMsg* pMsg, const GUILD_NPC_REQUEST& request); // rewrite helper
     void SendRideState(BYTE byRiding, CGObjChar* pRide);    // rewrite helper
     void SendTransform();                                   // rewrite helper
-    CTimedJobManager* ServiceSet();                         // rewrite helper
 
     static CChunkAllocatorST<CGObjPC>   s_Pool;                 // 0xCD3A20
 
@@ -1677,8 +1678,12 @@ public:
     DWORD GetCharID();                                      // SM address at the definition
     __int64 GetCharID64();                                  // SM address at the definition
     CCmdSrcNet* GetCmdSource();                             // SM address at the definition
-    CPCInventory* GetInventory();                           // SM address at the definition
-    CGStorage* GetInventoryStorage();                       // SM address at the definition
+    // The inventory (CGObjChar +0x1C10); its first 13 slots are the equipment when the storage
+    // type is 0.
+    CGStorage* GetInventory()
+    {
+        return &m_Inventory;
+    }
     const char* GetName2();                                 // SM address at the definition
     COpenMarketAgent* GetOpenMarketAgent();                 // SM address at the definition
     BYTE* GetParty();                                       // SM address at the definition
@@ -1694,6 +1699,40 @@ public:
     BOOL IsSaveReportedToPC();                              // SM address at the definition
     void SendClientMsg(CMsg* pMsg);                         // SM address at the definition
     BYTE* StateBlock();                                     // SM address at the definition
+
+    // The trade of the player's cart (TrijobMgr.cpp).
+    // sub_60BDD0 (player in eax): the continent of the player's region: 0 for CHINA, West_China,
+    // Oasis_Kingdom, Roc; 1 for Eu, Am, Ca, DELTA, SD, KingsValley; else 2 (asserted).
+    int GetTradeContinentSide();
+    // sub_60C1F0 (cart in eax, player in ecx): the trade scale of the cart's goods (NULL: the
+    // player's cart): the count of speciality goods * 348 / the level value of the player's
+    // level (20 .. 140), divided by 40 / the cart's size factor; a value between 0 and 1 counts
+    // as 1. 0 without a cart, for a cart that is no cart or with an empty inventory.
+    int GetTradeGoodsScale(CGObjCOS* pCOS);
+    // sub_60C160 (player in eax): GetTradeGoodsScale of the player's cart; a cart with slot 188:
+    // (scale * 1.55 - 1) / TRADE_MON_FACTOR + 1; else above TRADESCALE1_AMOUNT_MAX
+    // (scale - 1) / TRADE_MON_FACTOR + 1, otherwise 1. 0 when the scale is 0.
+    int GetTradeMonsterCount();
+    // sub_60C360 (player in ebx; CGPackageItem::CalcPrice): the highest inventory value the
+    // player's cart may carry: (int)(the level value of the player's level * 10 * 0.125) *
+    // (TRADESCALE3_AMOUNT_MAX / 348) * 348, times 40 / the cart's size factor (rarity factor,
+    // else Speed2). 0 without a cart or for a cart that is no cart.
+    __int64 GetCartValueLimit();
+    // sub_60C4B0 (player in eax, count pushed): the count (at least 1, doubled for rand() % 100
+    // below 2) plus the higher of the player's level and the highest mastery level, minus 4 (at
+    // least 16), plus 0 .. 3 (rand() / 32767 as a float, times -4, truncated), minus 1.
+    int RollTradeLevel(int nCount);
+    // sub_60C330 (player in ecx; PC_TRIJOB_BLOCK::CheckSafeTrade): the step 0 .. 5 of the goods
+    // scale of the player's cart among the trade scale limits (unsigned).
+    BYTE GetTradeScaleLevel();
+    // sub_60BF30 (cart in eax, player in esi; Caravan::Update): the thief / hunter monsters of
+    // the trade around the cart (see the definition). 1; 0 without a count.
+    int SpawnTradeRaiders(CGObjCOS* pCOS);
+    // sub_411560 (player in esi; kind, ID pushed; Game.cpp): 1 when the service set (slot 374)
+    // holds an entry of the kind for the reference ID, 0 without a set; sub_4115A0: the entry
+    // of kind 12 (vf4 +0x10: its time, vf5 +0x14: its instance), NULL without one.
+    int HasTimedJob(int nCategory, DWORD dwJobID);
+    CTimedJob* FindEnterWorldGroupJob(DWORD dwJobID);
 };
 
 C_ASSERT(FIELD_OFFSET(CGObjPC, m_bTalking) == 0x1CA0);
@@ -1789,75 +1828,25 @@ inline BYTE* CGObjPC::GetParty()
 // sub_4DD590 (TypeID in eax; CGObjCOS_Assaulter::vf356, sub_546E60, sub_547C70): COS 1-2-3-8.
 BOOL TypeID_Is1_2_3_8(const WORD* pwTypeID);
 
-// sub_4DD5D0 (key in eax, object in ecx; sub_4E72A0): the observer set +0x20 of the relation
-// manager (m_Publisher.m_setObservers) holds the key (0x42A230, named STL_tree_LowerBound_10 in
-// the database, is the set's find: it compares the key). A set node keeps _Isnil at +0x11, a
-// map<DWORD, void*> node at +0x15: searched as a map, the find never reaches the head and loops.
-BOOL Map20_HasLowerBound(void* pObj, DWORD dwKey);
-
-// sub_4DD620 (set in eax; sub_4F14C0): the first entry whose service has kind 10 (slot 26) and
-// the value 0x706874 (slot 29), NULL when there is none.
-CTimedJob* GObjServiceSet_FindKind10Entry(CTimedJobManager* pSet);
-
-// sub_4DD6B0 (stream in eax, look in ecx; CGObjPC::vf294, sub_4F0040, sub_4F00F0): the ID of
-// the reference object; for a player look (1-1-1 with bit 1) also +05 and the nonzero DWORDs of
-// adwItem behind their count.
-void PCTransform_Write(CByteStream* pStream, const PC_TRANSFORM* pTransform);
-
-// sub_4DDDC0 (object in eax; CGObjPC::vf391, sub_4E4170, sub_5E3A20): the element count of the
-// std::vector of 4-byte elements at +0x3C of the object.
-int Vector3C_Size(const void* pObj);
-
-// sub_4DDDE0 (__thiscall; CQue_CGObjNPCNPC::vf01, sub_4E4A10, sub_5DFCC0 ..): the value of the
-// std::map<DWORD, void*> +0x14 for the key (the lower_bound helper checks the key: a find);
-// NULL for key 0 or an unknown key.
-void* Map14_GetAtLowerBound(void* pObj, DWORD dwKey);
-
 // sub_4DE0A0 (__thiscall; sub_4EDD20): bytes 0 / 1 / 2 and the DWORD +4 (shifted by 24) as one
 // 64-bit value (edx:eax).
 unsigned __int64 PackBytes3Dword(const BYTE* pData);
 
-// sub_4DE0F0 (goods in eax; sub_4E73D0, sub_617A50): the package item of the shop goods (+04)
-// has exactly one scrap.
-BOOL ShopGoods_IsSingleScrap(const void* pGoods);
-
 // 0x616E50: CGPackageItem::GetFirstItem (GPackageItem.h).
-
-// sub_4DE120 (quantity in cx, stock in esi; sub_4E73D0, sub_6186D0, sub_865D50): the stock
-// quantity of the record +0x18 (asserted without the update flag of the table), then its dirty
-// bits cleared.
-void ShopStock_SetQuantity(short nQuantity, void* pStock);
-
-// sub_865D50 (stock in eax, count in dl; the silkmall packet 0x3167): the stock quantity less
-// the count, 0 when it does not reach above the count. The caller ignores eax.
-void ShopStock_ReduceQuantity(void* pStock, BYTE byCount);
-
-// sub_4DE170 (count in ax, goods in esi; sub_4E73D0, sub_617A50, sub_6186D0, sub_618FE0): 1 for
-// a single scrap of an item 3-3 (bit 1 clear) without data, else the count clamped to 1 .. 5.
-BYTE ShopGoods_ClampBuyCount(short nCount, const void* pGoods);
-
-// sub_4D8BF0 (__thiscall on the message; CGObjPC::vf386, CGObjCOS_Pet::vf386): the storage
-// operation request: the operation byte, the fields of the operation (a table of the 44 cases),
-// then the gold amount clamped (0x0A / 0x18: 100000000, else 1000000000) into the price block.
-void Msg_ReadStorageUpdate(CMsg* pMsg, STORAGE_UPDATE* pUpdate);
 
 // ---------------------------------------------------------------------------------------------
 // Provided by later parts: what GObjPC.cpp calls.
-
-// GS38 (GObjPCRecord.cpp): sub_4F9980 (record in esi, the text by value): the NickName16 column
-// of the CInstancePC record.
-void Record_Sub4F9980(CInstanceObj* pRecord, std::string strText);
 
 class CGItem;
 
 class CGObjPC;
 
-class CGameReferenceData;
+class CReferenceData;
 
 // AlchemyMeritOp.cpp: the alchemy merit operations of a player (the vector +0x22B0 of CGObjPC,
 // seven 8-byte objects made by CGObjPC::CreateAlchemyMeritOps). Each one reads one value of an
 // item (slot 0) and looks the merit of that value up in the merit table of its group (slots 1 /
-// 2, CGameReferenceData). The classes have no destructor slot: the player frees them with
+// 2, CReferenceData). The classes have no destructor slot: the player frees them with
 // operator delete.
 
 // ---------------------------------------------------------------------------------------------
@@ -2000,7 +1989,7 @@ struct STORAGE_UPDATE;
 // Provided by later parts: what GObjPC_Death.cpp calls
 
 // GS34: sub_4E2830 CGObjPC::OffsetTrijobExp (GObjPCState.h). GS37: sub_4F76E0
-// Msg_WriteStorageUpdate (GObjPC_StorageMsg.h).
+// STORAGE_UPDATE::Write (GObjPC_StorageMsg.h).
 
 // GObjPC_Exp.cpp: CGObjPC slot 92 (OffsetExpPoint), slot 420 (GainKillExp; GObjNPC.h's
 // CGObjPC::GainKillExp calls it), sub_4E4D90 and sub_4E4D00 (CGObjPC::AddHwanCount, declared in
@@ -2028,8 +2017,7 @@ namespace Quest { class CQuestManager; }
 // ---------------------------------------------------------------------------------------------
 // Provided by later parts: what GObjPC_Exp.cpp calls
 
-// GS57: sub_570CB0 (quest manager, quest ID pushed) QuestMgr_PrepareQuestData (GObjPC_Calls.h):
-// the default quest of a new level.
+// GS57: sub_570CB0 is CGObjPC_QuestManager::PrepareQuestData: the default quest of a new level.
 
 // GS73: sub_5DE6C0 is CTrainingCamp::SendMemberChanged (TrainingCamp.h).
 // sub_5E3A20: TrainingCampMember::CountDonorBuffs (TrainingCampCommon.h).
@@ -2109,22 +2097,6 @@ namespace Quest { class CQuestManager; }
 
 // GS74: sub_5E3760 is TrainingCampMember::AddHonorPoint (TrainingCampCommon.h).
 
-// GS80 (the trijob block +0x1FB4 of the player, PC_TRIJOB_BLOCK; the record +04 asserted in
-// each): sub_60DA10 (block in esi, string in edi) the name of the job type ("None", "Trader",
-// "Robber", "Hunter"); sub_60DAC0 (block in esi, type in bl; level, experience pushed) the job
-// of the record (type +1C, level +1D, experience +20; the type 0 .. 3 asserted, the record
-// type 0 asserted); sub_60DA90 (type in dl, level in cl, experience in eax, safe trade record
-// in edi; block pushed) the same, type 1 asserted, the safe trade record +08; sub_60DB70
-// (__stdcall block; the AQ_Trijob kind 7 answer, the job is left).
-void TrijobBlock_GetJobName(PC_TRIJOB_BLOCK* pBlock, std::string* pstrName);
-
-void TrijobBlock_SetJob(PC_TRIJOB_BLOCK* pBlock, BYTE byType, BYTE byLevel, DWORD dwExp);
-
-void TrijobBlock_SetTraderJob(PC_TRIJOB_BLOCK* pBlock, BYTE byType, BYTE byLevel, DWORD dwExp,
-                              CDBRecord* pSafeTrade);
-
-void __stdcall TrijobBlock_Sub60DB70(PC_TRIJOB_BLOCK* pBlock);
-
 // The binding option operator 2 of a character (+0x1C64): slot 6 (+0x18) the options of an
 // item put on, slot 7 (+0x1C) of an item taken off (__thiscall; character, item).
 // BindingOptionOP_OnEquip: IBindingOptionOP::PutOnTheBindingItem (slot 6; LINKGAP pass 3).
@@ -2159,10 +2131,6 @@ struct GOBJ_PLACE;
 
 // ---------------------------------------------------------------------------------------------
 // Defined in GObjPC_Social.cpp, not declared elsewhere yet
-
-// sub_4E7310 (job in esi): starts the transaction in the overlapped job manager (0xD6A950,
-// asserted); when it does not start, its slot 3 gets the error 2 and the result is FALSE.
-BOOL Trs_Start(transaction* pJob);
 
 // ---------------------------------------------------------------------------------------------
 // Provided by later parts: what GObjPC_Social.cpp calls
@@ -2204,15 +2172,12 @@ struct PC_BLOCK_22C0;
 // ---------------------------------------------------------------------------------------------
 // Provided by later parts: what GObjPC_Stream.cpp calls
 
-CByteStream* SpotManager_WriteToStream(CByteStream* pStream, CGObjPC_SpotManager* pMgr);
 // sub_69E530 is PC_BLOCK_22C0::WriteToStream (GObjPC.h).
 // sub_60E370: PC_TRIJOB_BLOCK::WriteToStream (GObjPC.h).
 // sub_645B70: CFlagWorldManager::WriteToStream (FlagWorld.h).
 // sub_669F00: CBattleArenaManager::WriteToStream (BattleArena.h).
 
 class CMsg;
-
-class CGameReferenceData;
 
 struct PC_BLOCK_22C0;
 
@@ -2240,10 +2205,6 @@ C_ASSERT(FIELD_OFFSET(GAMEWORLD_CREATE_REQUEST, Param) == 0x04);
 
 C_ASSERT(sizeof(GAMEWORLD_CREATE_REQUEST) == 0x30);
 
-// sub_4F8240 (data in eax, message in esi; sub_530D60): the WORD +0 and the BYTEs +2 / +3 of the
-// data (the four bytes +0x20 of the game in the 0x3027 message).
-void Msg_WriteWordByteByte(const BYTE* pData, CMsg* pMsg);
-
 // sub_4F8820 (TypeID in eax; sub_4F2B50): TypeID 4-1-1-1.
 BOOL TypeID_Is4_1_1_1(const WORD* pwTypeID);
 
@@ -2259,11 +2220,6 @@ DWORD* SystemTime_Pack(const SYSTEMTIME* pTime, DWORD* pdwOut);
 typedef std::map<DWORD, void*> DwordPtrMap;
 
 void* DwordPtrMap_Find(DwordPtrMap* pMap, DWORD dwKey);
-
-// sub_4F8A50 (name in edx, reference data in esi; CBasicQuest::vf99, CGObjPC::vf139,
-// CNormalEvent::vf26, sub_51DE90, sub_6A61B0, sub_6ADB60, sub_6AE030, sub_865910): the value of
-// the code name in the hash map +0xB0C of the game reference data, 0 without one.
-DWORD GameReferenceData_FindB0CByName(const char* pszName, CGameReferenceData* pRef);
 
 // ---------------------------------------------------------------------------------------------
 // Provided by GS103 (the collection book of the player, PC_BLOCK_22C0)

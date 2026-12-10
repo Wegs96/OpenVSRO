@@ -182,6 +182,7 @@ void COpenMarketMgr::OnPutonGoodsReq(DWORD dwObjectID, CMsg* pMsg)
 {
     WORD wResult = 2;
     GoodsList list;
+    COpenMarketAgent* pRegAgent = NULL;
     CGObjPC* pPC = (CGObjPC*)CGame::FindObjectByID(dwObjectID);
     if (pPC)
     {
@@ -196,7 +197,7 @@ void COpenMarketMgr::OnPutonGoodsReq(DWORD dwObjectID, CMsg* pMsg)
             {
                 for (int n = byCount; n; --n)
                 {
-                    openmarket_goods* pGoods = OpenMarketGoods_Alloc();
+                    openmarket_goods* pGoods = openmarket_goods::New();
                     pGoods->Reset();
                     pGoods->ReadPutonRequest(pMsg);
                     list.push_back(pGoods);
@@ -217,6 +218,7 @@ void COpenMarketMgr::OnPutonGoodsReq(DWORD dwObjectID, CMsg* pMsg)
                         {
                             GObj_Cast(pPC)->BackupData(0xC0, 0);
                             pPC->vf426();
+                            pRegAgent = pAgent;
                             if (!pAgent->PutonGoods(&list, pPC))
                             {
                                 LogPrintf(0x2000000,
@@ -240,8 +242,12 @@ void COpenMarketMgr::OnPutonGoodsReq(DWORD dwObjectID, CMsg* pMsg)
             }
         }
     }
-    // BUG(GS-332): goods PutonGoods already registered in the agent are released here as well.
-    // BUG(GS-330): without the requester pPC is NULL and error 2 disconnects it.
+    // Goods PutonGoods registered in the agent leave its list before they are released.
+    if (pRegAgent)
+    {
+        for (GoodsList::iterator it = list.begin(); it != list.end(); ++it)
+            pRegAgent->m_listGoods.remove(*it);
+    }
     OnRequestFailed(pMsg, &list, wResult, 0xB508, pPC);
 }
 
@@ -291,7 +297,6 @@ void COpenMarketMgr::OnPutoutGoodsReq(DWORD dwObjectID, CMsg* pMsg)
             }
         }
     }
-    // BUG(GS-330): without the requester pPC is NULL and error 2 disconnects it.
     OnRequestFailed(pMsg, &list, wResult, 0xB509, pPC);
 }
 
@@ -355,7 +360,6 @@ void COpenMarketMgr::OnPurchaseGoodsReq(DWORD dwObjectID, CMsg* pMsg)
             }
         }
     }
-    // BUG(GS-330): without the requester pPC is NULL and error 2 disconnects it.
     OnRequestFailed(pMsg, NULL, wResult, 0xB50A, pPC);
 }
 
@@ -405,14 +409,14 @@ void COpenMarketMgr::OnSearchReq(DWORD dwObjectID, CMsg* pMsg)
                 else
                 {
                     PrepareContext(dwCharID, 0);
-                    openmarket_goods* pGoods = OpenMarketGoods_Alloc();
+                    openmarket_goods* pGoods = openmarket_goods::New();
                     pGoods->Reset();
                     // The text after the item class is read and not used.
                     *pMsg >> pGoods->TidGroupID >> pGoods->ItemClass >> strText;
                     if (!pGoods->TidGroupID)
                     {
                         wResult = 0x701B;
-                        OpenMarketGoods_Release(&pGoods);
+                        openmarket_goods::Delete(&pGoods);
                     }
                     else
                     {
@@ -425,7 +429,6 @@ void COpenMarketMgr::OnSearchReq(DWORD dwObjectID, CMsg* pMsg)
             }
         }
     }
-    // BUG(GS-330): without the requester pPC is NULL and error 2 disconnects it.
     OnRequestFailed(pMsg, &list, wResult, 0xB50C, pPC);
 }
 
@@ -441,7 +444,6 @@ void COpenMarketMgr::OnSelectGoodsReq(DWORD dwObjectID, CMsg* pMsg)
             return;
         BSAssertFail();
     }
-    // BUG(GS-330): without the requester pPC is NULL and error 2 disconnects it.
     OnRequestFailed(pMsg, NULL, wResult, 0xB50E, pPC);
 }
 
@@ -504,7 +506,6 @@ void COpenMarketMgr::OnGoodsDetailDataReq(DWORD dwObjectID, CMsg* pMsg)
             }
         }
     }
-    // BUG(GS-330): without the requester pPC is NULL and error 2 disconnects it.
     OnRequestFailed(pMsg, NULL, wResult, 0xB506, pPC);
 }
 
@@ -550,7 +551,6 @@ void COpenMarketMgr::OnReceiptReq(DWORD dwObjectID, CMsg* pMsg)
             }
         }
     }
-    // BUG(GS-330): without the requester pPC is NULL and error 2 disconnects it.
     OnRequestFailed(pMsg, NULL, wResult, 0xB50B, pPC);
 }
 
@@ -637,7 +637,7 @@ __int64 COpenMarketMgr::CalcSellFee(CGObjPC* pPC, __int64 nPrice)
     if (!nTier)
         return 0;
     int nRate;
-    CTimedJob* pEntry = GObjServiceSet_FindByKind(pPC->vf374(), 11);
+    CTimedJob* pEntry = pPC->vf374()->FindByCategory(TIMED_JOB_OPEN_MARKET_TICKET);
     if (pEntry)
         nRate = pEntry->GetRecord()->GetData3();
     else
@@ -720,12 +720,12 @@ WORD COpenMarketMgr::CheckPutonItemList(GoodsList* pGoods, CGObjPC* pPC)
         }
         else if (GObj_Cast(pItem)->IsExpendables() && pEntry->SellCnt != (int)(WORD)pItem->GetStockCount())
         {
-            // BUG(GS-352): the arguments do not follow the format (the CharID is read as %s).
             LogPrintf(0x2000001,
                       "##%s %d## Invalid stock count used! : CharID[%I64d] Slot[%d] RefItemID[%d] "
                       "Recv Count[%d] Stock Count[%d]",
-                      pPC->GetCharID64(), pEntry->RefItemID, pEntry->SellCnt,
-                      (int)(WORD)pItem->GetStockCount(), "COpenMarketMgr::CheckPutonItemList", 1981);
+                      "COpenMarketMgr::CheckPutonItemList", 1981, pPC->GetCharID64(),
+                      (int)pEntry->m_bySlot, pEntry->RefItemID, pEntry->SellCnt,
+                      (int)(WORD)pItem->GetStockCount());
             return 0x7018;
         }
     }
@@ -841,7 +841,7 @@ BOOL COpenMarketMgr::AddSearchResult(DWORD dwCharID, const CInstanceOpenMarket* 
             return FALSE;
         }
     }
-    openmarket_goods* pGoods = OpenMarketGoods_Alloc();
+    openmarket_goods* pGoods = openmarket_goods::New();
     pGoods->CopyFromSearchRecord(pRecord);
     // The context is in the map already: the insert changes nothing.
     m_mapContext.insert(ContextMap::value_type(dwCharID, pContext));
@@ -1263,9 +1263,11 @@ void COpenMarketMgr::OnRequestFailed(CMsg* pMsg, GoodsList* pGoods, WORD wError,
         {
             openmarket_goods* pEntry = *it;
             if (pEntry)
-                OpenMarketGoods_Release(&pEntry);
+                openmarket_goods::Delete(&pEntry);
         }
     }
+    if (!pPC)                                   // the requester left: no answer
+        return;
     if (wError == 2 || wError == 0x7018 || wError == 0x701D)
         pPC->Disconnect(4);
     else
@@ -1303,19 +1305,20 @@ void COpenMarketMgr::ParseFeeRates(const char* pszValue, int* pnRate)
         delete[] pszText;
         return;
     }
-    // BUG(GS-350): the copy of the value is never freed.
-    const char* pszCursor = Cfg_ReadNextToken(pszText, szToken);
-    while (pszCursor)
+    const char* pszCursor = Cfg_ReadNextToken(pszText, szToken, sizeof(szToken));
+    int nRates = 0;
+    while (pszCursor && nRates < 4)                     // the price tiers 0 .. 3
     {
         int nTokenLen = lstrlenA(szToken);
         if (CompareStringA(0x400, 0, ",", lstrlenA(","), szToken, nTokenLen) != CSTR_EQUAL)
         {
-            // BUG(GS-351): no bound on the count of rates (4 per array).
             *pnRate = atol(szToken);
             ++pnRate;
+            ++nRates;
         }
-        pszCursor = Cfg_ReadNextToken(pszCursor, szToken);
+        pszCursor = Cfg_ReadNextToken(pszCursor, szToken, sizeof(szToken));
     }
+    delete[] pszText;
 }
 
 void COpenMarketMgr::SetSetFeeRates(const char* pszValue)

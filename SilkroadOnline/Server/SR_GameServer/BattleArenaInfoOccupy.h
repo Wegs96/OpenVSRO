@@ -28,8 +28,8 @@ public:
     virtual void Initialize();                                              // 1 (0x663010)
     // CBattleArenaInfoOccupy::vf04 (0x663180): CBattleArenaInfo::Update, then every third call
     // 0x34D2 {0xFF, 0x20, the occupant counts of team 0 and 1 (BYTE)} to every team member
-    // online. eax: the base's result, else the address of the team map.
-    virtual int Update();                                                   // 4 (0x663180)
+    // online.
+    virtual void Update();                                                  // 4 (0x663180)
     // CBattleArenaInfoOccupy::vf09 (0x6632A0, retn 0Ch; object, zone, enter): when the zone's
     // code name equals m_strZoneName (CompareStringA 0x400 / NORM_IGNORECASE |
     // NORM_IGNOREKANATYPE), the player enters (nEnter 1: AddOccupant) or leaves (RemoveOccupant)
@@ -39,11 +39,11 @@ public:
 
     // sub_663040 (team in al; arena, JID pushed): the JID joins the occupants of the team; a JID
     // that is there logs "%d User Already in OccupyZone", a team above 1 "Invalid Team
-    // index(%d) in BattleArena AddOccupy()". The caller ignores al.
+    // index(%d) in BattleArena AddOccupy()".
     void AddOccupant(BYTE byTeam, DWORD dwJID);
     // sub_6630F0 (team in al, JID in ebx, arena pushed): the JID leaves the occupants of the
     // team; "%d User doesn't exist in OccupyZone" / "Invalid Team index(%d) in BattleArena
-    // RemoveOccupy()" otherwise. The caller ignores al.
+    // RemoveOccupy()" otherwise.
     void RemoveOccupant(BYTE byTeam, DWORD dwJID);
 
 public:

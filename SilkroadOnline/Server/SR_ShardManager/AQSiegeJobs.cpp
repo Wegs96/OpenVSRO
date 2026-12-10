@@ -55,7 +55,7 @@ bool AQ_SiegeDataSelector::ReadRequest(CMsg* pMsg, DWORD dwRelayID)
 bool AQ_SiegeDataSelector::Execute()
 {
     BeginResponse(AQ_OPCODE_SIEGE_DATA_SELECT);
-    AQ_WriteString(m_pResponse, m_strDesc);
+    m_pResponse->WriteString(m_strDesc.c_str());
     if (!g_pShardDB)
     {
         m_byResult = AQ_RESULT_FAILED;
@@ -68,7 +68,7 @@ bool AQ_SiegeDataSelector::Execute()
         return false;
     }
 
-    // BUG(SM-313): the selected records are never returned to their tables.
+    // The selected records go back to their tables (the original keeps them).
     CDBRecordList listFortress;
     CDBRecordList listStructs;
     CDBRecordList listMembers;
@@ -76,13 +76,17 @@ bool AQ_SiegeDataSelector::Execute()
     m_byResult = AQ_DB_LoadFortressData(&listMembers, &listRequests, (int)m_dwFortressID,
                                         &listFortress, &listStructs);
     if (m_byResult != AQ_RESULT_OK)
+    {
+        AQ_DB_FreeFortressData(&listMembers, &listRequests, &listFortress, &listStructs);
         return false;
+    }
 
     CMassiveMsg* pMsg = m_pResponse;
     BYTE byOK = 1;
     pMsg->Write(&byOK, 1);
     pMsg->Write(&m_byQueryTarget, 1);
     WriteFortressData(&listFortress, &listRequests, &listStructs, &listMembers, m_pResponse);
+    AQ_DB_FreeFortressData(&listMembers, &listRequests, &listFortress, &listStructs);
     return true;
 }
 
@@ -201,18 +205,22 @@ bool AQ_SiegeLogSelector::ReadRequest(CMsg* pMsg, DWORD dwRelayID)
 bool AQ_SiegeLogSelector::Execute()
 {
     BeginResponse(AQ_OPCODE_SIEGE_LOG_SELECT);
-    AQ_WriteString(m_pResponse, m_strDesc);
+    m_pResponse->WriteString(m_strDesc.c_str());
 
     if (!g_pShardDB)
         BSAssertFail();
     CDBTable* pTable = ShardDB_GetLogTable(SHARD_TABLE_LOG_SIEGE_FORTRESS);
 
+    // The dates of the request go in with their quotes doubled (the original puts them in as
+    // they are).
+    std::string strFrom = AQ_EscapeSqlQuotes(m_strFrom);
+    std::string strTo = AQ_EscapeSqlQuotes(m_strTo);
     char szQuery[0xC00];
     if (StringCchPrintfA(szQuery, 0xC00,
             "SELECT TOP %d FortressID, EventTime, EventID, CharID, Data1, Data2, strDesc FROM "
             "_LOGEVENTSIEGEFORTRESS WITH (NOLOCK) \t\t\t\t\t\t\t\t  WHERE FortressID = %d AND "
             "EventTime >= '%s' AND EventTime <= '%s' ",
-            50, m_dwFortressID, m_strFrom.c_str(), m_strTo.c_str()) != S_OK)
+            50, m_dwFortressID, strFrom.c_str(), strTo.c_str()) != S_OK)
     {
         BSAssertFail();
         return false;
@@ -226,7 +234,7 @@ bool AQ_SiegeLogSelector::Execute()
         return false;
     }
 
-    // BUG(SM-313): the selected records are never returned to their table.
+    // The selected records go back to their table (the original keeps them).
     CDBRecordList listRows;
     std::string strQuery(szQuery);
     if (strFilter.size())
@@ -234,6 +242,7 @@ bool AQ_SiegeLogSelector::Execute()
     if (!pTable->SelectCustom(strQuery, 3, &listRows, 1))
     {
         m_byResult = AQ_RESULT_NO_ROW;
+        CDBObjectList_DetachAndClear(&listRows, pTable);
         return false;
     }
     CMassiveMsg* pMsg = m_pResponse;
@@ -243,6 +252,7 @@ bool AQ_SiegeLogSelector::Execute()
     pMsg->Write(&m_byEventType, 1);
     pMsg->Write(&wCount, 2);
     WriteLogRows(m_pResponse, &listRows);
+    CDBObjectList_DetachAndClear(&listRows, pTable);
     return true;
 }
 

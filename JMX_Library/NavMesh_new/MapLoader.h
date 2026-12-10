@@ -252,7 +252,7 @@ public:
     // dungeon\dungeoninfo.txt; TRUE.
     BOOL Initialize(IFileManager* pFileManager, const char* pszPath);
     // sub_9A9C50 (loader in ecx; CRegionManagerBody::Clear, Initialize): the unused object
-    // meshes, the dungeon infos (deleted; see BUG(GS-2450)), the region bits, the own file
+    // meshes, the dungeon infos (deleted, both maps emptied), the region bits, the own file
     // manager and the DLL ("Ref != 0" message box while managers are alive), the list +28C8;
     // TRUE.
     BOOL Clear();
@@ -281,8 +281,7 @@ public:
 
     // sub_9A9B40 (loader in eax): the 256 directions (cos, -sin) of the full circle; eax 1.
     BOOL InitDirectionTable();
-    // sub_9A9BA0 (index in al, loader in edx, out in ecx): the direction of the index. eax: the
-    // second float's bits; the only caller ignores it.
+    // sub_9A9BA0 (index in al, loader in edx, out in ecx): the direction of the index.
     void GetDirection(BYTE byIndex, float* pOut);
     // sub_9A9BC0 (loader in edi, direction in esi): the index of the direction, 0 when it is
     // not in the table. Only al is the result (ah holds FPU status bits).
@@ -314,7 +313,8 @@ public:
     // sub_9AAED0 (__stdcall loader, name): a "JMXVRES 0109" file: the object mesh named at the
     // header's offset (LoadBmsMesh). A missing file is listed in m_list28C8 when m_dw28C4 is 1,
     // else asserts (1475). With m_by2088 every new mesh name (m_set208C) is simplified
-    // (CRTNavMeshObj::Simplify) and saved under "data_simple_mesh\\" (see BUG(GS-3651)).
+    // (CRTNavMeshObj::Simplify) and saved under "data_simple_mesh\\"; NULL (the mesh back to
+    // the pool) when the folder or the copy fails.
     CRTNavMesh* LoadResourceMesh(const std::string* pstrName);
     // sub_9AB5D0 (__thiscall, retn 4): a "JMXVBMS 0110" object mesh from the pool, loaded behind
     // the header's dwKeepSize with its flags (CRTNavMeshObj::Load); NULL (the mesh back to the
@@ -335,12 +335,10 @@ public:
 
     // sub_9AA620 (__stdcall-like, this unused; the unload callback of m_ObjMeshCache): a
     // terrain mesh (type 1) or an object mesh (type 2) goes back to its instance pool, a
-    // dungeon mesh (type 3) is deleted (slot 0 with 1). eax: the callee's result or the type
-    // - 3 (the cache ignores it).
+    // dungeon mesh (type 3) is deleted (slot 0 with 1).
     void UnloadMesh(CRTNavMesh* pMesh);
 
-    // sub_9AA320 (loader in eax): FlushUnused of the object meshes. eax is left from it; the
-    // only caller (sub_9A9C50) ignores it.
+    // sub_9AA320 (loader in eax): FlushUnused of the object meshes.
     void FlushUnusedMeshes();
 
     // sub_9A9ED0 (loader in eax): the dungeon info of the ID (asserts that it exists; the end

@@ -1,4 +1,4 @@
-#include "SR_GameServer/TJ_PenaltyKeeper.h"
+#include "SR_GameServer/RocTopManager.h"
 
 #include <string>
 #include <string.h>
@@ -9,10 +9,9 @@
 #include <map>
 #include <stdlib.h>
 
-#include "SR_GameServer/UsedItemLimit.h"         // CCompositeItemWork
+#include "SR_GameServer/CompositeItemWork.h"
 #include "BSNet/Msg.h"
 #include "SR_GameServer/GObjPC.h"
-#include "SR_GameServer/TJ_CharParamKeeper.h"
 #include "BSLib/BSDebug.h"
 #include "BSLib/DB/Database.h"             // CDBTable::FreeRecord
 #include "ServerCommon/RefDataObj.h"            // RefObjItem::CoolTimeID
@@ -28,7 +27,7 @@
 #include "SR_GameServer/MainProcess.h"         // GetSingleton_CMainProcess (m_ShardInfo)
 #include "SR_GameServer/GObjStruct.h"
 #include "SR_GameServer/AsyncJobMgr.h"         // AJ_POINT_RECORD::Get48
-#include "SR_GameServer/GameExtern.h"          // GameReferenceData_FindObjByCodeName
+#include "SR_GameServer/GameExtern.h"          // CReferenceData::FindObjByCodeName
 #include "SR_GameServer/PublicInstance.h"      // CPublicInstanceWorldMgr
 #include "SR_GameServer/EventArg.h"            // CGameWorldMgr::FindWorld, CGameWorldLayer
 #include "SR_GameServer/GameAI.h"              // CGameAI::FindForRef
@@ -61,7 +60,7 @@ CManager_D6A9F8::CManager_D6A9F8()
 // sub_649E90. The reference is the game world row (its first DWORD is passed as the world).
 void CManager_D6A9F8::Open(WORD wLayer)
 {
-    const BYTE* pWorldRef = (const BYTE*)((CReferenceData*)(GetSingleton_CGameReferenceData()))->FindGameWorldByCodeName((std::string("INS_ROC_TOP", 0x0B)));
+    const BYTE* pWorldRef = (const BYTE*)GetSingleton_CGameReferenceData()->FindGameWorldByCodeName((std::string("INS_ROC_TOP", 0x0B)));
     if (!pWorldRef)
     {
         LogPrintf(0x2000000, "Can't open RocTop instance!! reference data is not exists!!");
@@ -107,8 +106,7 @@ BOOL CManager_D6A9F8::OpenGate(DWORD dwWorldID, WORD wLayer)
 
     std::string strGate("STORE_RC_TAHOMET_GATE", 0x15);
     const RefObjCommon* pRef = reinterpret_cast<const RefObjCommon*>(
-        GameReferenceData_FindObjByCodeName(GetSingleton_CGameReferenceData(),
-                                            std::string(strGate.c_str())));
+        GetSingleton_CGameReferenceData()->FindObjByCodeName(std::string(strGate.c_str())));
     if (!pRef || !pRef->pTeleport)
         return FALSE;
     RefTeleportRow* pTeleport = pRef->pTeleport;
@@ -142,7 +140,7 @@ BOOL CManager_D6A9F8::OpenGate(DWORD dwWorldID, WORD wLayer)
     GOBJ_SPAWN_INFO info;
     GAME_POINT aPoint[5];
     for (int j = 0; j < 5; ++j)
-        GamePoint_InitTarget(&aPoint[j]);
+        aPoint[j].InitTarget();
     info.x.nKind = GOBJ_SPAWN_NOT_IN_SET;
     aPoint[0].dw00 = 2;
     if (dwWorldID >= 0xFFFF)
@@ -163,7 +161,7 @@ BOOL CManager_D6A9F8::OpenGate(DWORD dwWorldID, WORD wLayer)
 // sub_649FD0 (chunk 110)
 void CManager_D6A9F8::Close(WORD wLayer)
 {
-    const BYTE* pWorldRef = (const BYTE*)((CReferenceData*)(GetSingleton_CGameReferenceData()))->FindGameWorldByCodeName((std::string("INS_ROC_TOP", 0x0B)));
+    const BYTE* pWorldRef = (const BYTE*)GetSingleton_CGameReferenceData()->FindGameWorldByCodeName((std::string("INS_ROC_TOP", 0x0B)));
     if (!pWorldRef)
     {
         LogPrintf(0x2000000, "Can't open RocTop instance!! reference data is not exists!!");
@@ -294,8 +292,7 @@ CGObj* CManager_D6A9F8::SpawnMonster(const ROC_WORLD_KEY* pKey, std::string strC
         return NULL;
     if (!pWorld->GetLayer(pKey->wLayer))
         return NULL;
-    const RefObjCommon* pRef = (const RefObjCommon*)GameReferenceData_FindObjByCodeName(
-        GetSingleton_CGameReferenceData(), std::string(strCodeName.c_str()));
+    const RefObjCommon* pRef = (const RefObjCommon*)GetSingleton_CGameReferenceData()->FindObjByCodeName(std::string(strCodeName.c_str()));
     if (!pRef)
         return NULL;
     BYTE byRarity = ((const BYTE*)pRef)[0x89];
@@ -313,8 +310,7 @@ CGObjChar* CManager_D6A9F8::CreateStruct(const std::string* pCodeName, DWORD dwW
     CDBTable* pTable = GetSingleton_CShardDB()->GetTable(0x1B);
     if (!pTable)
         return NULL;
-    const RefObjCommon* pRef = (const RefObjCommon*)GameReferenceData_FindObjByCodeName(
-        GetSingleton_CGameReferenceData(), *pCodeName);
+    const RefObjCommon* pRef = (const RefObjCommon*)GetSingleton_CGameReferenceData()->FindObjByCodeName(*pCodeName);
     if (!pRef)
         return NULL;
     int nRefObjID = pRef->ID;
@@ -393,9 +389,10 @@ LONG RocTop_SendNotice(const std::string& strText)
     pMsg->WriteBytes(&wInner, 2);
     pMsg->WriteBytes(&wKind, 2);
     *pMsg << strText;
-    CMainProcess::SendToShardManager(pMsg);
-    // BUG(GS-1250): CMainProcess::SendToShardManager already gave the packet back to the pool
-    // when a shard manager session exists; it is released a second time here.
+    // CMainProcess::SendToShardManager gives the packet back to the pool when a shard manager
+    // session exists; only without one is it released here (the original releases it again).
+    if (g_dwShardManagerSession)
+        return CMainProcess::SendToShardManager(pMsg);
     return g_pBSNet->ReleaseMsg(pMsg);
 }
 
@@ -404,7 +401,7 @@ void CManager_D6A9F8::ExpelUsersToMountainGate(const ROC_WORLD_KEY* pKey)
 {
     std::string strGate("STORE_RC_TAHOMET_GATE", 0x15);
     const RefObjCommon* pRef = reinterpret_cast<const RefObjCommon*>(
-        GameReferenceData_FindObjByCodeName(GetSingleton_CGameReferenceData(), strGate));
+        GetSingleton_CGameReferenceData()->FindObjByCodeName(strGate));
     if (!pRef || !pRef->pTeleport)
         return;
     const char* pszName = pRef->pTeleport->CodeName128.c_str();

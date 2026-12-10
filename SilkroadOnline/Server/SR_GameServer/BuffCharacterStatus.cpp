@@ -5,7 +5,7 @@
 #include "BSNet/Msg.h"
 #include "ServerCommon/InstanceRecords.h"        // ITimedJobCommonData
 #include "SR_GameServer/GObj.h"
-#include "SR_GameServer/TJ_PenaltyKeeper.h"     // CTimedJob
+#include "SR_GameServer/TimedJob.h"
 
 // BuffCharacterStatus.cpp: CBuffCharacterStatus (chunk 67). The messages 0x325C (start),
 // 0x325D (every period of m_f04) and 0x325E (end) carry the owner's game ID, the job ID, the
@@ -44,15 +44,15 @@ CBuffCharacterStatus::~CBuffCharacterStatus()
 }
 
 // CBuffCharacterStatus::vf01: the seconds left are taken from CDateTime::GetCurrent before the
-// message. eax: NULL without a message, else the send's result (the callers ignore it).
-int CBuffCharacterStatus::Slot01()
+// message.
+void CBuffCharacterStatus::OnStart()
 {
     ITimedJobCommonData* pRecord = JobRecord(m_pJob);
     int nRemain = CTimedJob::GetRemainSeconds(pRecord->GetTimeToKeep(),
                                               (int)CDateTime::GetCurrent().GetTime());
     CMsg* pMsg = AllocMsg(MSG_BUFF_STATUS_START);
     if (!pMsg)
-        return 0;
+        return;
     BYTE byData2 = (BYTE)JobRecord(m_pJob)->GetData2();
     int nJobID = JobRecord(m_pJob)->GetJobID();
     DWORD dwGameID = OwnerGameID(m_pJob);
@@ -61,7 +61,6 @@ int CBuffCharacterStatus::Slot01()
     pMsg->WriteBytes(&nRemain, 4);
     pMsg->WriteBytes(&byData2, 1);
     SendMsg(pMsg);
-    return 0;
 }
 
 // CBuffCharacterStatus::vf02 (inherited by CBuffCharacterStatusForPet): as CBuffItem::AddValue
@@ -95,11 +94,11 @@ void CBuffCharacterStatus::Reset()
 }
 
 // CBuffCharacterStatus::vf04: {owner game ID, job ID, Data2 BYTE}.
-int CBuffCharacterStatus::Slot04()
+void CBuffCharacterStatus::OnEnd()
 {
     CMsg* pMsg = AllocMsg(MSG_BUFF_STATUS_END);
     if (!pMsg)
-        return 0;
+        return;
     BYTE byData2 = (BYTE)JobRecord(m_pJob)->GetData2();
     int nJobID = JobRecord(m_pJob)->GetJobID();
     DWORD dwGameID = OwnerGameID(m_pJob);
@@ -107,5 +106,4 @@ int CBuffCharacterStatus::Slot04()
     pMsg->WriteBytes(&nJobID, 4);
     pMsg->WriteBytes(&byData2, 1);
     SendMsg(pMsg);
-    return 0;
 }

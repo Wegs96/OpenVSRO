@@ -65,7 +65,7 @@ inline int GetRefParam(const RefObjItem* pRef, int nIndex)
 
 inline RefMagicOptTables& GameRef_GetMagicOpt()
 {
-    return reinterpret_cast<CReferenceData*>(GetSingleton_CGameReferenceData())->m_MagicOpt;
+    return GetSingleton_CGameReferenceData()->m_MagicOpt;
 }
 
 inline WORD GetTypeID(CGItem* pItem)
@@ -94,7 +94,7 @@ int RollAttrVariance(CGItem* pItem)
     int nTier = pItem->GetMagParamCapacity();
     std::string strCodeName(pItem->GetCodeName());
     const RefObjCommon* pRef = reinterpret_cast<const RefObjCommon*>(
-        GameReferenceData_FindObjByCodeName(GetSingleton_CGameReferenceData(), strCodeName));
+        GetSingleton_CGameReferenceData()->FindObjByCodeName(strCodeName));
     if (!pRef)
     {
         BSAssertFail();
@@ -204,8 +204,8 @@ WORD CEnchant_EnchantAttrStone::SetItem(DWORD dwSlot, CGItem* pItem)
         nIndex = 0;
     else if (InstanceItem_IsTypeID(GetTypeID(pItem), 3, 11, 2))
         nIndex = 1;
-    // BUG(GS-770): any other item keeps index -1 and is written in front of entry 0 (into the
-    // second vector of the make-stuff block).
+    else
+        return ENCHANT_ERR_WRONG_ITEM;          // as the magic stone and the avatar item
     PC_MAKESTUFF_ENTRY* pEntry = GetEntries() + nIndex;
     if (pEntry->dw4)
         return ENCHANT_ERR_ENTRY_USED;

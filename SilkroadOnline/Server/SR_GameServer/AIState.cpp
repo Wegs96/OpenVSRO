@@ -8,7 +8,7 @@
 #include "ServerCommon/ReferenceData.h"         // RefTacticsRow
 #include "ServerFramework/ServerDataExtern.h"   // LogPrintf
 #include "SR_GameServer/AITactics.h"
-#include "SR_GameServer/GameAI.h"                  // AI_GetDistance
+#include "SR_GameServer/GameAI.h"                  // CGObj::GetPlaceDistance
 #include "EngineCommon/EngineMath.h"                // RegionID::GetOffsetXZ, RegionID::IsNear
 #include "SR_GameServer/GameServerExtern.h"        // CGame::FindObjectByID
 #include "SR_GameServer/GameWorldExtern.h"         // CGObj::GetPlace
@@ -20,6 +20,7 @@
 #include "SR_GameServer/GItem.h"
 #include "NavMesh_new/RegionID.h"
 #include "SR_GameServer/Game.h"
+#include "SR_GameServer/SkillData.h"          // Skill::sSkillPreEngageData
 
 // AIState.cpp: the slots of CAIState (0x558B30 .. 0x559BB0), what every state does unless its
 // kind overrides it (AIStates.cpp).
@@ -37,10 +38,10 @@ inline int AI_Act(AI::CTactics* pTactics, int nAction, DWORD dwParam1, DWORD dwP
     return (pTactics->*pTactics->m_apfnAction[nAction])(dwParam1, dwParam2);
 }
 
-// The target block of an auto command (+30): the game ID at +10.
+// The target of the target block of an auto command, 0 without a block.
 inline DWORD AutoCmd_TargetID(const sAutoCommand* pCmd)
 {
-    return pCmd->m_pTarget ? *(const DWORD*)(pCmd->m_pTarget + 0x10) : 0;
+    return pCmd->m_pTarget ? pCmd->m_pTarget->dwTargetID : 0;
 }
 
 }  // namespace
@@ -481,7 +482,7 @@ int CAIState::OnAIEvent34(DWORD dwParam1, DWORD dwParam2)
     if (!pTarget)
         return 0;
     AI::CTactics* pTactics = m_pTactics;
-    float fDist = AI_GetDistance(pTactics->m_pOwner, pTarget);
+    float fDist = pTactics->m_pOwner->GetPlaceDistance(pTarget);
     if (!pTactics->IsInPursuitRange(fDist))
         return 0;
     m_pTactics->ChangeState(AI_STATE_BATTLE, 0, 0);

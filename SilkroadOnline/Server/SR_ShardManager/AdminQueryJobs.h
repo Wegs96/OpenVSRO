@@ -38,6 +38,10 @@ public:
     std::string             m_strIntroduction;      // +74
     std::string             m_str90;                // +90
     CInstanceSiegeFortress  m_Fortress;             // +B0
+    // SiegeDataUpdaterWorld1.cpp: the siege introduction permission (0x401B50) / introduction
+    // (0x401AD0) of the job to the game servers.
+    void BroadcastIntroPermission();
+    void BroadcastIntroduction();
 };
 
 C_ASSERT(FIELD_OFFSET(AQ_SiegeDataUpdater, m_byQueryTarget) == 0x50);
@@ -134,6 +138,11 @@ public:
     std::string     m_strOldName;   // +30  guild name (type 2)
     std::string     m_strNewName;   // +4C
     std::string     m_strQuery;     // +68
+    // ShardIntegrate_OnQueryResult_B450 (0x413c50; MainProcessEvent.cpp): the end of a shard
+    // integration rename job (OnComplete with TRUE, OnFail with FALSE). A renamed character goes
+    // to the GlobalManager (0x6210) and the character list, a renamed guild to the guild
+    // manager; the user gets 0xB450.
+    void OnIntegrateResult(BOOL bSucceeded);
 };
 
 C_ASSERT(FIELD_OFFSET(AQ_CharDataEditor2, m_byType) == 0x20);

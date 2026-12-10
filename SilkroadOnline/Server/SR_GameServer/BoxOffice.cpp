@@ -17,7 +17,7 @@
 #include "SR_GameServer/GameWorld.h"
 #include "SR_GameServer/GObjChar.h"
 #include "SR_GameServer/GObjPC.h"
-#include "SR_GameServer/TradeMgr.h"             // Trs_PostWaitResponse
+#include "SR_GameServer/TradeMgr.h"             // trs_wait_response::Post
 #include "BSLib/Util/DateTimeUtil.h"            // GM_GetLocalTimestamp
 #include "NavMesh_new/RegionManagerBody.h"      // IRegionManager::ResolveMove
 #include "ServerCommon/InstanceRecords.h"       // InstanceItem_IsTypeID
@@ -181,9 +181,9 @@ BYTE CWicket::EnterInstance(CGObjChar* pChar, BYTE byActivated)
     {
         BSAssertFail();
         LogPrintf(0x2000000, "There are no start position (WorldID : %d)", m_Key.wWorldID);
+        // The original goes on and divides by zero.
+        return 0;
     }
-    // BUG(GS-2310): a world without start positions goes on after the log: the modulo divides
-    // by zero (integer divide exception).
     size_t nIndex = (size_t)abs(rand()) % nCount;
     const RefInstanceWorldStartPosData* pStart = pWorld->m_vecStartPos.at(nIndex);
     if (!pStart)
@@ -212,9 +212,10 @@ BYTE CWicket::EnterInstance(CGObjChar* pChar, BYTE byActivated)
         pData->ClearAllDirty();
     // The binary passes the character as the player (the callers give players).
     pJob->Init(0, static_cast<CGObjPC*>(pChar));
+    // GameDBJob_Post gives a job it cannot post back to its pool itself (the original returns
+    // it a second time).
     if (GameDBJob_Post(pJob, 1))
         return 1;
-    pJob->ReturnToPool();
     return 0;
 }
 
@@ -241,8 +242,10 @@ DWORD CWicket::CollectMembers()
         return (DWORD)m_listJID.size();
     case 4:
     {
-        // BUG(GS-2311): the party is not checked: an unknown party ID is a NULL dereference.
+        // An unknown party adds nobody (the original reads through NULL).
         CParty* pParty = GetSingleton_CPartyManager()->FindParty(m_Param.m_dw8);
+        if (!pParty)
+            return (DWORD)m_listJID.size();
         for (PartyMemberList::iterator it = pParty->m_listMember.begin();
              it != pParty->m_listMember.end(); ++it)
         {
@@ -281,7 +284,7 @@ BOOL CWicket::SpawnItemStruct()
     CGObjPC* pPC = CGame::FindPCByJID(m_Param.m_dw0);
     if (!pPC)
         return FALSE;
-    const RefObjItem* pItem = (const RefObjItem*)(const BYTE*)((CReferenceData*)((GetSingleton_CGameReferenceData())))->FindRefObj(m_Param.m_dw8);
+    const RefObjItem* pItem = (const RefObjItem*)(const BYTE*)GetSingleton_CGameReferenceData()->FindRefObj(m_Param.m_dw8);
     CGameWorld* pWorld = GetSingleton_CGameWorldMgr()->FindWorld(m_Key.wWorldID);
     if (!pItem || !pWorld || !pWorld->GetLayer(m_Key.wLayerID) ||
         !InstanceItem_IsTypeID(pItem->TypeID, 3, 12, 7))
@@ -293,7 +296,7 @@ BOOL CWicket::SpawnItemStruct()
     BYTE byValue = (BYTE)pItem->Params[6].Param;
     GAME_GATE gate;
     GAME_POINT point;
-    GamePoint_InitTarget(&point);
+    point.InitTarget();
     gate.info.x.nKind = byCondKind;
     if (!gate.info.x.SetValueFrom(pPC))
     {
@@ -384,7 +387,7 @@ void CWicket::EnterMembers()
             CGObjPC* pPC = CGame::FindPCByJID(*it);
             if (pPC && pPC != pTarget)
             {
-                Trs_PostWaitResponse(7, (DWORD)&m_Param, pPC, pTarget->m_dwGameID,
+                trs_wait_response::Post(7, (DWORD)&m_Param, pPC, pTarget->m_dwGameID,
                                      *(DWORD*)&m_Key, 0, 0, 0);
             }
         }
@@ -441,9 +444,9 @@ BYTE CWicket::InsertInstanceWorld(CGObj* pObj, DWORD dwKeyID)
     record.SetColumn(&CharInstanceGameWorldData::WorldID, (int)m_Key.wWorldID);
     record.SetColumn(&CharInstanceGameWorldData::LayerID, (int)m_Key.wLayerID);   // sub_44A220
     pJob->Init(1, static_cast<CGObjPC*>(pObj));
+    // As in EnterInstance: a job that is not posted is back in its pool already.
     if (GameDBJob_Post(pJob, 1))
         return 1;
-    pJob->ReturnToPool();
     return 0;
 }
 

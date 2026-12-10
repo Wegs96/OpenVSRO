@@ -60,7 +60,7 @@ void CRTModSet::SetHighPriority(int bHighPriority)
 }
 
 // 0xC7B0C0
-void* CRTModSet::ClearModifiers()
+void CRTModSet::ClearModifiers()
 {
     // Release every modifier instance the list owns through the type dispatcher, then empty the list
     // (node teardown is std::list's). The original's detach-and-free second pass and its checked-iterator
@@ -68,7 +68,6 @@ void* CRTModSet::ClearModifiers()
     for (LList<CRTMod*>::Type::iterator it = m_modifiers.begin(); it != m_modifiers.end(); ++it)
         FreeRuntimeModifier(*it);
     m_modifiers.clear();
-    return 0;   // original returned the retained sentinel in EAX; callers ignore it
 }
 
 // 0xC7B140
@@ -209,11 +208,17 @@ CRTMod* CRTModSet::CreateAndAttachModifier(int nInitArg0, int nInitArg1, int pDe
         return NULL;
     }
 
-    // BUG(CL-0979): the node append below runs with no local cleanup handler. If it throws, the modifier
-    // just created and initialized above is leaked (a false init return releases it, but an allocation
-    // exception here does not). Preserved for fidelity. push_back links the node at the tail, exactly
-    // where the original inserted it before the sentinel.
-    m_modifiers.push_back(pModifier);
+    // push_back links the node at the tail, exactly where the original inserted it before the sentinel.
+    // A failed node allocation releases the modifier.
+    try
+    {
+        m_modifiers.push_back(pModifier);
+    }
+    catch (...)
+    {
+        FreeRuntimeModifier(pModifier);
+        throw;
+    }
     return pModifier;
 }
 
