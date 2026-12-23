@@ -342,10 +342,10 @@ int CPrimSound::PickChannel()
     if (!m_soundBuffers)
         return -1;
     int channel = 0;
-    // BUG(CL-SND-PICK0): when m_desc.dwBufferCount is 0 the original returns rand() % 0; count is non-zero in
-    // practice (a created sound always has at least one channel), so the path is never taken.
+    // Not in the original (fix): when m_desc.dwBufferCount is 0 the original returned rand() % 0 (count is non-zero
+    // in practice: a created sound always has at least one channel); channel 0 then.
     if (!m_desc.dwBufferCount)
-        return (int)((unsigned)rand() % m_desc.dwBufferCount);
+        return 0;
     for (;;)
     {
         void* buf = m_soundBuffers[channel];
@@ -577,7 +577,7 @@ void CPrimSound::Compute3DPan(float* pSelf, float* pListenerPos, int* pOutRange,
     *pOutPan = (DWORD)abs((int)(panValue / cam[13] * 10000.0f));
     // 0x45C590 (Vector3::Angle, receiver cam + 9: the camera's direction vector).
     Vector3 probe = { dx, dy, dz };
-    if (Vector3::Angle(reinterpret_cast<const Vector3*>(&cam[9]), &probe) < 1.570796370506287)
+    if (Vector3::Angle(reinterpret_cast<const Vector3*>(&cam[9]), &probe) < 1.5707963705062866)
         *pOutPan = (DWORD)(-(int)*pOutPan);
 }
 
